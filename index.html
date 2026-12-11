@@ -34,8 +34,16 @@
 </section>
 
 <div id="shell" hidden>
-  <section id="tab-group" class="tab">
+  <section id="tab-chats" class="tab" hidden>
+    <header class="bar"><b class="grow ctitle">Chats</b></header>
+    <div id="csearch"><input id="cq" type="search" placeholder="Search chats and contacts" autocomplete="off"></div>
+    <div id="clist"></div>
+    <button type="button" id="cadd" aria-label="Add contact"><i data-lucide="plus"></i></button>
+  </section>
+
+  <section id="tab-group" class="tab" hidden>
     <header id="gbar" class="bar" hidden>
+      <button id="cback" class="ic" aria-label="Back to chats"><i data-lucide="arrow-left"></i></button>
       <div class="av"><i data-lucide="users"></i></div>
       <div id="ghead" class="grow" role="button" tabindex="0"><b id="gname"></b><small id="gsub"></small></div>
       <button id="gsearch" class="ic" aria-label="Search messages"><i data-lucide="search"></i></button>
@@ -121,7 +129,7 @@
 
   <div id="fab">
     <nav id="nav" hidden>
-      <button data-tab="group" class="on" aria-label="Chat"><i data-lucide="message-circle"></i><span>Chat</span></button>
+      <button data-tab="chats" class="on" aria-label="Chats"><i data-lucide="message-circle"></i><span>Chats</span></button>
       <button data-tab="prof" aria-label="Settings"><i data-lucide="settings"></i><span>Settings</span></button>
       <button data-tab="admin" aria-label="Admin" hidden><i data-lucide="shield"></i><span>Admin</span></button>
     </nav>
@@ -137,6 +145,15 @@
   <button id="selfwd" class="ic" aria-label="Forward"><i data-lucide="forward"></i></button>
   <button id="seldel" class="ic" aria-label="Delete"><i data-lucide="trash-2"></i></button>
 </header>
+
+<div id="csheet" class="ov" hidden><div class="sheet">
+  <h3>New contact</h3>
+  <form id="cform">
+    <label>Name<input id="cname" maxlength="60" autocomplete="off" required></label>
+    <label>WhatsApp number<input id="cphone" type="tel" maxlength="25" autocomplete="off" placeholder="e.g. 0244123456" required></label>
+    <div class="row"><button type="button" id="ccancel" class="alt grow">Cancel</button><button id="csave" class="grow"><i data-lucide="message-square"></i>Save and chat</button></div>
+  </form>
+</div></div>
 
 <div id="fwd" class="ov" hidden><div class="sheet">
   <h3>Forward to</h3>

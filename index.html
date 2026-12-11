@@ -38,10 +38,14 @@
     <header id="gbar" class="bar" hidden>
       <div class="av"><i data-lucide="users"></i></div>
       <div id="ghead" class="grow" role="button" tabindex="0"><b id="gname"></b><small id="gsub"></small></div>
+      <button id="gsearch" class="ic" aria-label="Search messages"><i data-lucide="search"></i></button>
       <a id="jitsi" class="ic" aria-label="Start video meeting" target="_blank" rel="noopener"><i data-lucide="video"></i></a>
     </header>
+    <div id="sbar" hidden><input id="sq" type="search" placeholder="Search messages" autocomplete="off"><span id="scount"></span><button type="button" id="sup" aria-label="Older match"><i data-lucide="chevron-up"></i></button><button type="button" id="sdn" aria-label="Newer match"><i data-lucide="chevron-down"></i></button><button type="button" id="sx" aria-label="Close search"><i data-lucide="x"></i></button></div>
+    <div id="pinbar" role="button" tabindex="0" hidden><i data-lucide="pin"></i><div class="grow"><b>Pinned message</b><span id="pintext"></span></div><small id="pincount"></small></div>
     <div id="empty" class="pad grow"></div>
     <div id="msgs" hidden></div>
+    <button type="button" id="down" aria-label="Scroll to latest message" hidden><i data-lucide="arrow-down"></i><span class="n" id="dn" hidden></span></button>
     <div id="rbar" hidden><div class="grow"><b id="rname"></b><span id="rtext"></span></div><button type="button" id="rx" class="ic" aria-label="Cancel reply"><i data-lucide="x"></i></button></div>
     <form id="send" hidden><button type="button" id="attach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="text" placeholder="Message" autocomplete="off"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
@@ -105,15 +109,19 @@
     <div id="glist"></div>
   </section>
 
-  <nav id="nav">
-    <button data-tab="group" class="on" aria-label="Group"><i data-lucide="message-circle"></i></button>
-    <button data-tab="prof" aria-label="Profile"><i data-lucide="user"></i></button>
-    <button data-tab="admin" aria-label="Admin" hidden><i data-lucide="shield"></i></button>
-  </nav>
+  <div id="fab">
+    <nav id="nav" hidden>
+      <button data-tab="group" class="on" aria-label="Chat"><i data-lucide="message-circle"></i><span>Chat</span></button>
+      <button data-tab="prof" aria-label="Profile"><i data-lucide="user"></i><span>Profile</span></button>
+      <button data-tab="admin" aria-label="Admin" hidden><i data-lucide="shield"></i><span>Admin</span></button>
+    </nav>
+    <button type="button" id="fabbtn" aria-label="Menu" aria-expanded="false"><i data-lucide="layout-grid"></i></button>
+  </div>
 </div>
 <header id="selbar" class="bar" hidden>
   <button id="selx" class="ic" aria-label="Cancel selection"><i data-lucide="x"></i></button>
   <b id="selcount" class="grow">0</b>
+  <button id="selpin" class="ic" aria-label="Pin message" hidden><i data-lucide="pin"></i></button>
   <button id="selreply" class="ic" aria-label="Reply"><i data-lucide="reply"></i></button>
   <button id="selcopy" class="ic" aria-label="Copy"><i data-lucide="copy"></i></button>
   <button id="selfwd" class="ic" aria-label="Forward"><i data-lucide="forward"></i></button>
@@ -158,6 +166,7 @@
 </div></div>
 
 <div id="viewer" class="ov" hidden><img id="vimg" alt="Photo"></div>
+<script type="module" src="nav.js"></script>
 <script type="module" src="app.js"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
 </body>

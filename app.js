@@ -10,6 +10,11 @@ import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js'
 import {initList, stopList, paintList} from './chatlist.js';
 
 import {startStatus, stopStatus} from './status.js';
+import {showGroupKit, stopGroupKit} from './groupkit.js';
+import {paintMoveTools} from './people.js';
+import {paintDashboard} from './dash.js';
+import {paintGroupEdit, iconHtml} from './gedit.js';
+import {startAnnouncements, stopAnnouncements, showMeeting, stopMeeting} from './extras.js';
 
 const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
@@ -53,7 +58,7 @@ $('theme').onchange = () => { applyTheme($('theme').value); try { localStorage.s
 onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
-  stopChat(); stopList(); stopStatus(); lastPhone = undefined;
+  stopChat(); stopList(); stopStatus(); stopAnnouncements(); stopMeeting(); stopGroupKit(); lastPhone = undefined;
   if (!u) { $('newpw').hidden = true; return; }
   const em = u.email.toLowerCase();
   isAdmin = em === SUPER || (await getDoc(doc(db, 'admins', em))).exists();
@@ -62,6 +67,7 @@ onAuthStateChanged(auth, async u => {
   await loadProfile();
   askNewPassword({db, auth, say}, profile);
   initList({db, me, say, esc, go, getProfile: () => profile});
+  startAnnouncements({db, me, isAdmin, say, esc});
   go(profile && (profile.groupId || hasPrefs(profile)) ? 'chats' : 'prof');
   if (isAdmin) loadAdmin();
 });
@@ -191,7 +197,7 @@ async function showGroup() {
   ['gbar', 'msgs', 'send'].forEach(i => $(i).hidden = !has);
   $('empty').hidden = has; $('linkrow').hidden = true; $('descrow').hidden = true; stopReply(); $('ginfo').hidden = true;
   if (unsub) { unsub(); unsub = null; }
-  stopChat(); delete box.dataset.ready;
+  stopChat(); stopMeeting(); stopGroupKit(); delete box.dataset.ready;
   const self = {name: (profile && profile.name) || '', phone: (profile && profile.phone) || ''};
   startStatus({db, me, gid: has ? profile.groupId : null, say, esc, name: self.name});
   if (!has) {
@@ -205,6 +211,8 @@ async function showGroup() {
   const lead = g.members.find(m => m.uid === g.leaderUid);
   const room = 'https://meet.jit.si/StudyGroup-' + profile.groupId;
   $('gname').textContent = g.name; $('iname').textContent = g.name;
+  $('gname').dataset.icon = g.icon || ''; $('gav').innerHTML = iconHtml(g.icon, esc);
+  paintGroupEdit({db, gid: profile.groupId, g, canEdit: isAdmin || g.leaderUid === me.uid, say, esc, refresh: async () => { await showGroup(); $('ginfo').hidden = false; }});
   $('gsub').dataset.names = g.members.map(m => m.name).join(', '); $('gsub').textContent = $('gsub').dataset.names;
   $('islot').textContent = g.slot + ', leader: ' + (lead ? lead.name : 'not set');
   $('jitsi').href = room; $('video').href = room;
@@ -212,7 +220,7 @@ async function showGroup() {
   $('linkbtn').hidden = g.leaderUid !== me.uid;
   $('link').value = g.meetLink || ''; $('savelink').dataset.save = profile.groupId;
   $('gdesc').textContent = g.desc || 'No description yet.';
-  $('descbtn').hidden = g.leaderUid !== me.uid; $('desc').value = g.desc || '';
+  $('descbtn').hidden = !(isAdmin || g.leaderUid === me.uid); $('desc').value = g.desc || '';
   $('icount').textContent = g.members.length + ' members';
   // each member keeps their current number in groups/{gid}/people/{uid}, so numbers are always visible to the group
   const P = {};
@@ -228,6 +236,8 @@ async function showGroup() {
       ${!who && !m.uid.startsWith('imp_') ? `<button class="ic" data-dm="${esc(m.uid)}" aria-label="Private chat"><i data-lucide="message-square"></i></button>` : ''}
       ${ph && !who ? `<a class="ic" href="tel:${esc(ph)}" aria-label="Call"><i data-lucide="phone"></i></a><a class="ic" href="${waUrl(ph)}" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle"></i></a>` : ''}</div>`;
   }).join('');
+  showMeeting({db, me, gid: profile.groupId, groupName: g.name, canEdit: isAdmin || g.leaderUid === me.uid, say, esc, name: profile.name});
+  showGroupKit({db, me, gid: profile.groupId, members: g.members, canEdit: isAdmin || g.leaderUid === me.uid, say, esc, name: profile.name});
   lucide.createIcons();
   startChat({db, me, gid: profile.groupId, members: g.members, people, say, esc, self, isAdmin});
   paintDots();
@@ -287,11 +297,16 @@ async function loadAdmin() {
   $('stats').textContent = `${us.length} signed up, ${us.filter(u => !u.groupId).length} waiting, ${gs.length} groups.`;
   $('glist').innerHTML = gs.map(g => `<div class="card"><b>${esc(g.name)}</b><br>${esc(g.slot)}<details><summary>${g.members.length} people</summary>${g.members.map(m => esc(m.name) + ' ' + esc((U[m.uid] || {}).phone || '')).join('<br>')}</details>${linkBox(g.id, g.meetLink)}</div>`).join('');
   await paintLogins({db, esc});
+  paintMoveTools({db, say, esc, U, Gs, MAX_SIZE, reload: loadAdmin});
+  paintDashboard({db, U, Gs, esc, MAX_SIZE, MIN_SIZE});
   if (me.email.toLowerCase() === SUPER) {
     const ad = (await getDocs(collection(db, 'admins'))).docs;
     $('alist').innerHTML = ad.map(d => `<div class="card row">${esc(d.id)}<button class="alt" data-rm="${esc(d.id)}">Remove</button></div>`).join('');
   }
 }
+
+// next free group number: highest number already used, so names never repeat (even after groups are deleted)
+const nextNum = gs => gs.reduce((n, g) => { const m = /^Group (\d+)$/.exec(String(g.name || '').trim()); return Math.max(n, m ? +m[1] : 0); }, 0) + 1;
 
 $('form').onclick = async () => {
   try {
@@ -337,7 +352,7 @@ $('form').onclick = async () => {
       ng.forEach(g => {
         const l = us.find(u => g.memberIds.includes(u.id) && u.canLead === 'Yes');
         made++;
-        ops.push(b => b.set(g.ref, {name: 'Group ' + (gs.length + made), slot, members: g.members, memberIds: g.memberIds,
+        ops.push(b => b.set(g.ref, {name: 'Group ' + (nextNum(gs) + made - 1), slot, members: g.members, memberIds: g.memberIds,
           leaderUid: l ? l.id : g.memberIds[0], meetLink: '', createdAt: serverTimestamp()}));
       });
     }
@@ -387,6 +402,16 @@ $('imp').onclick = async () => {
     loadAdmin();
   } catch (err) { say(err.message, 1); }
 };
+// ---- admin: give every group its own number (Group 1, Group 2, ...) in the order they were made ----
+$('fixnames').onclick = async () => {
+  try {
+    const gs = (await getDocs(collection(db, 'groups'))).docs.filter(d => /^Group \d+$/.test(String(d.data().name || '').trim())).map(d => ({ref: d.ref, id: d.id, t: d.data().createdAt && d.data().createdAt.toMillis ? d.data().createdAt.toMillis() : 0}));
+    gs.sort((a, b) => a.t - b.t || a.id.localeCompare(b.id));
+    for (let i = 0; i < gs.length; i += 400) { const b = writeBatch(db); gs.slice(i, i + 400).forEach((g, j) => b.update(g.ref, {name: 'Group ' + (i + j + 1)})); await b.commit(); }
+    say(`Renamed ${gs.length} groups (groups with your own names were left alone).`); loadAdmin();
+  } catch (err) { say(err.message, 1); }
+};
+
 $('mklog').onclick = async () => {
   $('mklog').disabled = true;
   try { await createLogins({db, say}); await loadAdmin(); } catch (err) { say(err.message, 1); }

@@ -65,26 +65,36 @@
   </section>
 
   <section id="dm" hidden>
-    <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow" id="dmhead" role="button" tabindex="0"><b id="dmname"></b><small>Private chat · tap for options</small></div></header>
+    <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow" id="dmhead" role="button" tabindex="0"><b id="dmname"></b><small id="dmsub">Private chat · tap for options</small></div></header>
     <div id="dmmsgs"></div>
     <form id="dmsend"><button type="button" id="dmattach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
   <section id="tab-prof" class="tab pad" hidden>
+    <h2 id="ptitle">Settings</h2>
     <form id="prof">
-      <h2 id="ptitle">Your preferences</h2>
+      <h3>Profile</h3>
       <label>Full name<input id="name" required></label>
       <label>WhatsApp number<input id="phone" type="tel" required></label>
-      <label>Your level
-        <select id="level"><option>Beginner</option><option>Some experience</option><option>Comfortable</option></select>
-      </label>
-      <fieldset id="days"><legend>Days you are free</legend></fieldset>
-      <fieldset id="times"><legend>Times you are free</legend></fieldset>
-      <label>Would you lead a session sometimes?
-        <select id="lead"><option>Yes</option><option selected>Maybe</option><option>No</option></select>
-      </label>
-      <button type="submit">Save preferences</button>
+      <h3>Preferences</h3>
+      <div id="prefstat" hidden>
+        <p class="hint"><i data-lucide="check-circle-2"></i> Preferences saved. They are private and only admins can see them.</p>
+        <button type="button" id="prefedit" class="alt wide"><i data-lucide="pencil"></i>Edit preferences</button>
+      </div>
+      <div id="prefs">
+        <label>Your level
+          <select id="level"><option>Beginner</option><option>Some experience</option><option>Comfortable</option></select>
+        </label>
+        <fieldset id="days"><legend>Days you are free</legend></fieldset>
+        <fieldset id="times"><legend>Times you are free</legend></fieldset>
+        <label>Would you lead a session sometimes?
+          <select id="lead"><option>Yes</option><option selected>Maybe</option><option>No</option></select>
+        </label>
+      </div>
+      <button type="submit" id="profsave">Save</button>
     </form>
+    <h3>Theme</h3>
+    <label><select id="theme"><option value="auto">Match my phone</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
     <button id="out" class="alt wide"><i data-lucide="log-out"></i>Sign out</button>
   </section>
 
@@ -112,7 +122,7 @@
   <div id="fab">
     <nav id="nav" hidden>
       <button data-tab="group" class="on" aria-label="Chat"><i data-lucide="message-circle"></i><span>Chat</span></button>
-      <button data-tab="prof" aria-label="Profile"><i data-lucide="user"></i><span>Profile</span></button>
+      <button data-tab="prof" aria-label="Settings"><i data-lucide="settings"></i><span>Settings</span></button>
       <button data-tab="admin" aria-label="Admin" hidden><i data-lucide="shield"></i><span>Admin</span></button>
     </nav>
     <button type="button" id="fabbtn" aria-label="Menu" aria-expanded="false"><i data-lucide="layout-grid"></i></button>

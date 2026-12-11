@@ -3,7 +3,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml} from './chat.js';
+import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField} from './chat.js';
 
 import {loginName, setupPassword, createLogins, paintLogins} from './logins.js';
 
@@ -150,11 +150,11 @@ const msgHtml = (id, m) => {
   if (m.deleted === true) return `<div class="m ${mine ? 'me' : ''} del" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}<span class="gone">🚫 This message was deleted</span><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
   const q = m.replyTo ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
   const f = m.fwd ? '<div class="fwd"><i data-lucide="forward"></i>Forwarded</div>' : '';
-  return `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${stkHtml(m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${mentionHtml(link(m.text))}</p>` : ''}${lpHtml(m)}${rxHtml(id, m)}<small>${m.edited === true ? 'edited · ' : ''}${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
+  return `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${id}" data-uid="${esc(m.uid)}" data-exp="${+m.exp || ''}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${stkHtml(m)}${pollHtml(id, m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${mentionHtml(link(m.text))}</p>` : ''}${lpHtml(m)}${rxHtml(id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
 };
 function startReply(id) {
   const m = M[id]; if (!m) return;
-  R = {mid: id, name: m.name, text: String(m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : '')).slice(0, 120)};
+  R = {mid: id, name: m.name, text: String(m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : m.poll ? '📊 ' + m.poll.q : '')).slice(0, 120)};
   $('rname').textContent = m.uid === me.uid ? 'You' : m.name; $('rtext').textContent = R.text;
   $('rbar').hidden = false; $('text').focus();
 }
@@ -229,7 +229,7 @@ async function showGroup() {
       ${ph && !who ? `<a class="ic" href="tel:${esc(ph)}" aria-label="Call"><i data-lucide="phone"></i></a><a class="ic" href="${waUrl(ph)}" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle"></i></a>` : ''}</div>`;
   }).join('');
   lucide.createIcons();
-  startChat({db, me, gid: profile.groupId, members: g.members, people, say, esc, self});
+  startChat({db, me, gid: profile.groupId, members: g.members, people, say, esc, self, isAdmin});
   paintDots();
   unsub = onSnapshot(query(collection(db, 'groups', profile.groupId, 'messages'), orderBy('createdAt'), limitToLast(100)), snap => {
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
@@ -251,7 +251,7 @@ $('linkbtn').onclick = () => $('linkrow').hidden = !$('linkrow').hidden;
 $('send').onsubmit = async e => {
   e.preventDefault();
   const t = $('text').value.trim(); if (!t) return;
-  const data = {uid: me.uid, name: profile.name, text: t.slice(0, 1000), createdAt: serverTimestamp()};
+  const data = {uid: me.uid, name: profile.name, text: t.slice(0, 1000), createdAt: serverTimestamp(), ...expField('group')};
   if (R) data.replyTo = R;
   $('text').value = ''; stopReply();
   try { await addDoc(collection(db, 'groups', profile.groupId, 'messages'), data); box.scrollTop = 1e9; }

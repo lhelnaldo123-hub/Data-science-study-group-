@@ -31,6 +31,7 @@
 <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 </head>
 <body>
+<script>window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__ip=e;document.dispatchEvent(new Event('ip-ready'));});</script>
 <p id="msg" role="status"></p>
 
 <section id="auth" class="pad" hidden>
@@ -58,6 +59,8 @@
     <header class="bar"><b class="grow ctitle">Chats</b><button id="starbtn" class="ic" aria-label="Starred messages"><i data-lucide="star"></i></button></header>
     <div id="csearch"><input id="cq" type="search" placeholder="Search chats and contacts" autocomplete="off"></div>
     <div id="stbar" hidden></div>
+    <div id="mbar" hidden></div>
+    <div id="annbar" hidden></div>
     <div id="clist"></div>
     <button type="button" id="cadd" aria-label="Add contact"><i data-lucide="plus"></i></button>
   </section>
@@ -65,7 +68,7 @@
   <section id="tab-group" class="tab" hidden>
     <header id="gbar" class="bar" hidden>
       <button id="cback" class="ic" aria-label="Back to chats"><i data-lucide="arrow-left"></i></button>
-      <div class="av"><i data-lucide="users"></i></div>
+      <div class="av" id="gav"><i data-lucide="users"></i></div>
       <div id="ghead" class="grow" role="button" tabindex="0"><b id="gname"></b><small id="gsub"></small></div>
       <button id="gsearch" class="ic" aria-label="Search messages"><i data-lucide="search"></i></button>
       <a id="jitsi" class="ic" aria-label="Start video meeting" target="_blank" rel="noopener"><i data-lucide="video"></i></a>
@@ -83,10 +86,31 @@
   <section id="ginfo" hidden>
     <header class="bar"><button id="gback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow"><b id="iname"></b><small id="islot"></small></div></header>
     <div class="pad">
+      <h3>Name and icon</h3>
+      <button id="gedit" class="alt wide" hidden><i data-lucide="pencil"></i>Edit name and icon</button>
+      <div id="gedrow" hidden>
+        <div class="row"><span id="gprev" class="av big"></span><label class="grow">Group name<input id="gnameedit" maxlength="40" autocomplete="off"></label></div>
+        <div id="gemoji"></div>
+        <div class="row"><button type="button" id="gphoto" class="alt"><i data-lucide="image"></i>Choose photo</button><button type="button" id="gnoicon" class="alt">Remove icon</button></div>
+        <input type="file" id="gfile" accept="image/*" hidden>
+        <button type="button" id="gsave" class="wide">Save</button>
+      </div>
       <h3>Description</h3>
       <p id="gdesc" class="hint"></p>
       <button id="descbtn" class="alt wide" hidden><i data-lucide="pencil"></i>Edit description</button>
       <div id="descrow" hidden><textarea id="desc" maxlength="500" rows="4" placeholder="What is this group about? Meeting rules, goals, topics..."></textarea><button id="savedesc" class="wide">Save description</button></div>
+      <h3>Next meeting</h3>
+      <div id="mtg"></div>
+      <h3>Timetable</h3>
+      <div id="tt"></div>
+      <h3>Progress</h3>
+      <div id="prg"></div>
+      <h3>Quizzes</h3>
+      <div id="qz"></div>
+      <h3>Leaderboard</h3>
+      <div id="lb"></div>
+      <h3>Notes and links</h3>
+      <div id="nts"></div>
       <h3>Video meeting</h3>
       <a id="video" class="ic wide" target="_blank" rel="noopener"><i data-lucide="video"></i>Start or join Jitsi video call</a>
       <p class="hint">The first person to open it may be asked to sign in with Google, GitHub or Facebook. Everyone else just joins.</p>
@@ -131,18 +155,27 @@
     </form>
     <h3>Theme</h3>
     <label><select id="theme"><option value="auto">Match my phone</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <div id="instbox" hidden><h3>Install the app</h3><p id="insthint" class="hint"></p><button id="instbtn" class="wide" hidden><i data-lucide="download"></i>Install app</button></div>
     <button id="out" class="alt wide"><i data-lucide="log-out"></i>Sign out</button>
   </section>
 
   <section id="tab-admin" class="tab pad" hidden>
     <h2>Admin</h2>
     <p id="stats"></p>
+    <div id="dash"></div>
     <button id="form" class="wide"><i data-lucide="wand-sparkles"></i>Form groups now</button>
+    <button id="fixnames" class="alt wide"><i data-lucide="list-ordered"></i>Fix group names</button>
     <h3>Import from Google Form</h3>
     <p class="hint">In Google Sheets: File, Download, CSV. Then choose that file here.</p>
     <input id="csv" type="file" accept=".csv,text/csv">
     <button id="imp" class="wide"><i data-lucide="upload"></i>Import people</button>
     <button id="exp" class="alt wide"><i data-lucide="download"></i>Download groups list</button>
+    <h3>Announcement</h3>
+    <div id="annbox" hidden>
+      <textarea id="anntext" maxlength="500" rows="3" placeholder="Message for every member (shows at the top of Chats)"></textarea>
+      <button id="annsend" class="wide"><i data-lucide="megaphone"></i>Send to everyone</button>
+      <div id="annlist"></div>
+    </div>
     <h3>Logins for imported people</h3>
     <button id="mklog" class="wide"><i data-lucide="key-round"></i>Create logins</button>
     <div id="llist"></div>
@@ -151,6 +184,15 @@
       <div class="row"><input id="newadm" type="email" placeholder="Email of new admin"><button id="addbtn">Add</button></div>
       <div id="alist"></div>
     </div>
+    <h3>Move or add a person</h3>
+    <p class="hint">People with no group are listed first. Pick the person, then the group.</p>
+    <label>Person<select id="mvwho"></select></label>
+    <label>Group<select id="mvto"></select></label>
+    <button id="mvgo" class="wide"><i data-lucide="user-plus"></i>Move to this group</button>
+    <h3>Merge two groups</h3>
+    <label>Move everyone from<select id="mgfrom"></select></label>
+    <label>into<select id="mgto"></select></label>
+    <button id="mggo" class="alt wide"><i data-lucide="git-merge"></i>Merge groups</button>
     <h3>Groups</h3>
     <div id="glist"></div>
   </section>

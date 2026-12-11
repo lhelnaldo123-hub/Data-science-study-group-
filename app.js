@@ -1,7 +1,11 @@
 import {firebaseConfig as cfg, ADMIN_EMAIL, MIN_SIZE, MAX_SIZE} from './firebase-config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+
+import {startChat, stopChat, groupMessages, markRead, paintDots} from './chat.js';
+
+import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
 const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
@@ -20,12 +24,13 @@ boxes('days', DAYS); boxes('times', TIMES);
 let me = null, profile = null, isAdmin = false, unsub = null, t0;
 const SUPER = ADMIN_EMAIL.toLowerCase();
 const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; clearTimeout(t0); t0 = setTimeout(() => $('msg').textContent = '', 4000); };
-const go = t => { ['group','prof','admin'].forEach(x => $('tab-' + x).hidden = x !== t); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); $('msgs').scrollTop = 1e9; };
+const go = t => { $('ginfo').hidden = true; ['group','prof','admin'].forEach(x => $('tab-' + x).hidden = x !== t); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); $('msgs').scrollTop = 1e9; markRead(); };
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 
 // ---- sign in / out ----
 const cred = fn => async () => {
-  try { await fn(auth, $('email').value.trim(), $('pass').value); }
+  try { const v = $('email').value.trim();
+    await fn(auth, fn === signInWithEmailAndPassword ? loginName(v) : v, $('pass').value); }
   catch (e) { say(e.code.replace('auth/', '').replace(/-/g, ' '), 1); }
 };
 $('signin').onclick = cred(signInWithEmailAndPassword);
@@ -36,12 +41,14 @@ $('out').onclick = () => signOut(auth);
 onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
-  if (!u) return;
+  stopChat();
+  if (!u) { $('newpw').hidden = true; return; }
   const em = u.email.toLowerCase();
   isAdmin = em === SUPER || (await getDoc(doc(db, 'admins', em))).exists();
   document.querySelector('[data-tab=admin]').hidden = !isAdmin;
   $('addadm').hidden = em !== SUPER;
   await loadProfile();
+  askNewPassword({db, auth, say}, profile);
   go(profile && profile.groupId ? 'group' : 'prof');
   if (isAdmin) loadAdmin();
 });
@@ -68,22 +75,30 @@ $('prof').onsubmit = async e => {
     }, {merge: true});
     say('Preferences saved.');
     await loadProfile();
-    if (!profile.groupId) { await autoJoin(); await loadProfile(); say('Welcome! You are in your group.'); go('group'); }
+    if (!profile.groupId) {
+      await autoJoin(); await loadProfile();
+      if (profile.groupId) { say('Welcome! You are in your group.'); go('group'); }
+    }
   } catch (err) { say(err.message, 1); }
 };
 
 // ---- instant group: join a group with space that shares a slot, or start one ----
 async function autoJoin(retry = 1) {
   try {
-    const gs = (await getDocs(collection(db, 'groups'))).docs.map(d => ({id: d.id, ...d.data()}));
-    const mine = DAYS.flatMap(d => TIMES.map(t => d + ' ' + t)).filter(s => slotsOf(profile).includes(s));
-    const cand = gs.filter(g => g.memberIds.length < MAX_SIZE && mine.includes(g.slot)).sort((a, b) => b.memberIds.length - a.memberIds.length)[0];
-    const m = {uid: me.uid, name: profile.name}, b = writeBatch(db);
+    // "open" holds only each group's slot and size, so no names or numbers are exposed
+    const open = (await getDocs(collection(db, 'open'))).docs.map(d => ({id: d.id, ...d.data()}));
+    const mine = slotsOf(profile);
+    const cand = retry && open.filter(g => g.n < MAX_SIZE && mine.includes(g.slot)).sort((a, b) => b.n - a.n)[0];
+    const m = {uid: me.uid, name: profile.name, phone: profile.phone || ''}, b = writeBatch(db);
     let gid;
-    if (cand) { gid = cand.id; b.update(doc(db, 'groups', gid), {members: [...cand.members, m], memberIds: [...cand.memberIds, me.uid]}); }
-    else {
+    if (cand) {
+      gid = cand.id;
+      b.update(doc(db, 'groups', gid), {members: arrayUnion(m), memberIds: arrayUnion(me.uid)});
+      b.update(doc(db, 'open', gid), {n: increment(1)});
+    } else {
       const ref = doc(collection(db, 'groups')); gid = ref.id;
-      b.set(ref, {name: 'Group ' + (gs.length + 1), slot: mine[0], members: [m], memberIds: [me.uid], leaderUid: me.uid, meetLink: '', createdAt: serverTimestamp()});
+      b.set(ref, {name: 'Group ' + (open.length + 1), slot: mine[0], members: [m], memberIds: [me.uid], leaderUid: me.uid, meetLink: '', createdAt: serverTimestamp()});
+      b.set(doc(db, 'open', gid), {slot: mine[0], n: 1});
     }
     b.update(doc(db, 'users', me.uid), {groupId: gid});
     await b.commit();
@@ -91,15 +106,54 @@ async function autoJoin(retry = 1) {
 }
 
 // ---- my group and chat ----
-const msgHtml = m => {
+const M = {};            // message id -> data, used for replies
+let R = null;            // message being replied to
+const link = s => esc(s).replace(/(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '233' + d.slice(1); return 'https://wa.me/' + d; };
+const msgHtml = (id, m) => {
   const mine = m.uid === me.uid, d = m.createdAt && m.createdAt.toDate();
-  return `<div class="m ${mine ? 'me' : ''}">${mine ? '' : `<b>${esc(m.name)}</b>`}<p>${esc(m.text)}</p><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
+  const q = m.replyTo ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
+  return `<div class="m ${mine ? 'me' : ''}" data-id="${id}">${mine ? '' : `<b>${esc(m.name)}</b>`}${q}<p>${link(m.text)}</p><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
 };
+function startReply(id) {
+  const m = M[id]; if (!m) return;
+  R = {mid: id, name: m.name, text: String(m.text).slice(0, 120)};
+  $('rname').textContent = m.uid === me.uid ? 'You' : m.name; $('rtext').textContent = R.text;
+  $('rbar').hidden = false; $('text').focus();
+}
+const stopReply = () => { R = null; $('rbar').hidden = true; };
+$('rx').onclick = stopReply;
+// swipe a message to the right to reply (double click works on a computer)
+let sw = null;
+const box = $('msgs');
+box.addEventListener('touchstart', e => { const el = e.target.closest('.m'); if (!el || e.target.closest('a')) return; const t = e.touches[0]; sw = {el, x: t.clientX, y: t.clientY, dx: 0, lock: null}; }, {passive: true});
+box.addEventListener('touchmove', e => {
+  if (!sw) return; const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  if (sw.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sw.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+  if (sw.lock === 'x') { sw.dx = Math.min(dx, 80); sw.el.style.transition = 'none'; sw.el.style.transform = `translateX(${sw.dx}px)`; }
+}, {passive: true});
+const endSwipe = () => {
+  if (!sw) return;
+  sw.el.style.transition = 'transform .15s'; sw.el.style.transform = '';
+  if (sw.lock === 'x' && sw.dx > 50) { startReply(sw.el.dataset.id); if (navigator.vibrate) navigator.vibrate(15); }
+  sw = null;
+};
+box.addEventListener('touchend', endSwipe); box.addEventListener('touchcancel', endSwipe);
+box.addEventListener('dblclick', e => { const el = e.target.closest('.m'); if (el) startReply(el.dataset.id); });
+box.addEventListener('click', e => {
+  const q = e.target.closest('.q'); if (!q) return;
+  const el = box.querySelector(`.m[data-id="${CSS.escape(q.dataset.to)}"]`);
+  if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1300); }
+});
+
+$('ghead').onclick = () => $('ginfo').hidden = false;
+$('gback').onclick = () => { $('ginfo').hidden = true; markRead(); };
 async function showGroup() {
   const has = !!(profile && profile.groupId);
   ['gbar', 'msgs', 'send'].forEach(i => $(i).hidden = !has);
-  $('empty').hidden = has; $('linkrow').hidden = true;
+  $('empty').hidden = has; $('linkrow').hidden = true; stopReply(); $('ginfo').hidden = true;
   if (unsub) { unsub(); unsub = null; }
+  stopChat(); delete box.dataset.ready;
   if (!has) {
     $('empty').innerHTML = profile ? `<h2>Welcome, ${esc(profile.name)}</h2><p>Your preferences are saved. Your group chat appears here as soon as groups are formed.</p>`
       : '<h2>Welcome</h2><p>Open the profile tab (person icon) and save your preferences to get a group.</p>';
@@ -107,23 +161,41 @@ async function showGroup() {
   }
   const g = (await getDoc(doc(db, 'groups', profile.groupId))).data();
   const lead = g.members.find(m => m.uid === g.leaderUid);
-  $('gname').textContent = g.name;
+  const room = 'https://meet.jit.si/StudyGroup-' + profile.groupId;
+  $('gname').textContent = g.name; $('iname').textContent = g.name;
   $('gsub').textContent = g.members.map(m => m.name).join(', ');
-  $('slot').textContent = g.slot + ', leader: ' + (lead ? lead.name : 'not set');
+  $('islot').textContent = g.slot + ', leader: ' + (lead ? lead.name : 'not set');
+  $('jitsi').href = room; $('video').href = room;
   $('join').hidden = !g.meetLink; $('join').href = g.meetLink || '#';
   $('linkbtn').hidden = g.leaderUid !== me.uid;
   $('link').value = g.meetLink || ''; $('savelink').dataset.save = profile.groupId;
+  $('icount').textContent = g.members.length + ' members';
+  $('imembers').innerHTML = g.members.map(m => {
+    const ph = m.phone || (U[m.uid] || {}).phone || '', who = m.uid === me.uid;
+    return `<div class="mem"><div class="av">${esc((m.name || '?').trim().charAt(0).toUpperCase())}</div>
+      <div class="grow"><b>${esc(m.name)}${who ? ' (you)' : ''}</b>${m.uid === g.leaderUid ? '<span class="tag">Leader</span>' : ''}<small>${esc(ph)}</small></div>
+      ${!who && !m.uid.startsWith('imp_') ? `<button class="ic" data-dm="${esc(m.uid)}" aria-label="Private chat"><i data-lucide="message-square"></i></button>` : ''}
+      ${ph && !who ? `<a class="ic" href="tel:${esc(ph)}" aria-label="Call"><i data-lucide="phone"></i></a><a class="ic" href="${waUrl(ph)}" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle"></i></a>` : ''}</div>`;
+  }).join('');
+  lucide.createIcons();
+  startChat({db, me, gid: profile.groupId, members: g.members, say, esc});
+  paintDots();
   unsub = onSnapshot(query(collection(db, 'groups', profile.groupId, 'messages'), orderBy('createdAt'), limitToLast(100)), snap => {
-    $('msgs').innerHTML = snap.docs.map(d => msgHtml(d.data({serverTimestamps: 'estimate'}))).join('');
-    $('msgs').scrollTop = 1e9;
+    const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    snap.docs.forEach(d => M[d.id] = d.data({serverTimestamps: 'estimate'}));
+    box.innerHTML = snap.docs.map(d => msgHtml(d.id, M[d.id])).join('');
+    if (stick || !box.dataset.ready) { box.scrollTop = 1e9; box.dataset.ready = 1; }
+    groupMessages(M);
   }, err => say(err.message, 1));
 }
 $('linkbtn').onclick = () => $('linkrow').hidden = !$('linkrow').hidden;
 $('send').onsubmit = async e => {
   e.preventDefault();
   const t = $('text').value.trim(); if (!t) return;
-  $('text').value = '';
-  try { await addDoc(collection(db, 'groups', profile.groupId, 'messages'), {uid: me.uid, name: profile.name, text: t.slice(0, 1000), createdAt: serverTimestamp()}); }
+  const data = {uid: me.uid, name: profile.name, text: t.slice(0, 1000), createdAt: serverTimestamp()};
+  if (R) data.replyTo = R;
+  $('text').value = ''; stopReply();
+  try { await addDoc(collection(db, 'groups', profile.groupId, 'messages'), data); box.scrollTop = 1e9; }
   catch (err) { say(err.message, 1); }
 };
 
@@ -150,8 +222,12 @@ async function loadAdmin() {
   const ud = (await getDocs(collection(db, 'users'))).docs, us = ud.map(d => d.data());
   U = Object.fromEntries(ud.map(d => [d.id, d.data()]));
   const gs = Gs = (await getDocs(collection(db, 'groups'))).docs.map(d => ({id: d.id, ...d.data()}));
+  for (let i = 0; i < gs.length; i += 400) {   // keep the public slot/size list up to date
+    const b = writeBatch(db); gs.slice(i, i + 400).forEach(g => b.set(doc(db, 'open', g.id), {slot: g.slot, n: g.memberIds.length})); await b.commit();
+  }
   $('stats').textContent = `${us.length} signed up, ${us.filter(u => !u.groupId).length} waiting, ${gs.length} groups.`;
   $('glist').innerHTML = gs.map(g => `<div class="card"><b>${esc(g.name)}</b><br>${esc(g.slot)}<details><summary>${g.members.length} people</summary>${g.members.map(m => esc(m.name) + ' ' + esc((U[m.uid] || {}).phone || '')).join('<br>')}</details>${linkBox(g.id, g.meetLink)}</div>`).join('');
+  await paintLogins({db, esc});
   if (me.email.toLowerCase() === SUPER) {
     const ad = (await getDocs(collection(db, 'admins'))).docs;
     $('alist').innerHTML = ad.map(d => `<div class="card row">${esc(d.id)}<button class="alt" data-rm="${esc(d.id)}">Remove</button></div>`).join('');
@@ -166,7 +242,7 @@ $('form').onclick = async () => {
     let pool = us.filter(u => !u.groupId && u.days?.length && u.times?.length && !(u.imported && acct.has(key(u.phone))));
     const ops = [], touched = new Set();
     const put = (g, u) => {
-      g.members.push({uid: u.id, name: u.name}); g.memberIds.push(u.id); u.groupId = g.id;
+      g.members.push({uid: u.id, name: u.name, phone: u.phone || ''}); g.memberIds.push(u.id); u.groupId = g.id;
       ops.push(b => b.update(doc(db, 'users', u.id), {groupId: g.id}));
       pool = pool.filter(x => x !== u);
     };
@@ -177,7 +253,7 @@ $('form').onclick = async () => {
       const g = m && gs.find(x => x.id === m.groupId); if (!g) continue;
       const g0 = u.groupId && gs.find(x => x.id === u.groupId);
       if (g0) { g0.members = g0.members.filter(x => x.uid !== u.id); g0.memberIds = g0.memberIds.filter(x => x !== u.id); if (g0.leaderUid === u.id) g0.leaderUid = g0.memberIds[0] || null; touched.add(g0); }
-      g.members = g.members.map(x => x.uid === m.id ? {uid: u.id, name: u.name} : x);
+      g.members = g.members.map(x => x.uid === m.id ? {uid: u.id, name: u.name, phone: u.phone || ''} : x);
       g.memberIds = g.memberIds.map(x => x === m.id ? u.id : x);
       if (g.leaderUid === m.id) g.leaderUid = u.id;
       touched.add(g); u.groupId = g.id; m.groupId = null;
@@ -251,6 +327,11 @@ $('imp').onclick = async () => {
     say(`Imported ${added} people, skipped ${skipped}. Now tap Form groups now.`);
     loadAdmin();
   } catch (err) { say(err.message, 1); }
+};
+$('mklog').onclick = async () => {
+  $('mklog').disabled = true;
+  try { await createLogins({db, say}); await loadAdmin(); } catch (err) { say(err.message, 1); }
+  $('mklog').disabled = false;
 };
 $('exp').onclick = () => {
   const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';

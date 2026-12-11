@@ -48,3 +48,4 @@ button,.ic{display:inline-flex;align-items:center;justify-content:center;gap:8px
 #nav button{width:48px;height:48px;padding:0;border-radius:50%;background:transparent;color:#fff;opacity:.7}
 #nav button.on{background:var(--pri);opacity:1}
 :focus-visible{outline:3px solid #f0b429;outline-offset:2px}
+.hint{color:var(--mut);margin:0 0 8px}

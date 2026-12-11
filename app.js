@@ -7,6 +7,8 @@ import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, pic
 
 import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
+import {initList, stopList, paintList} from './chatlist.js';
+
 const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
@@ -24,7 +26,8 @@ boxes('days', DAYS); boxes('times', TIMES);
 let me = null, profile = null, isAdmin = false, unsub = null, t0;
 const SUPER = ADMIN_EMAIL.toLowerCase();
 const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; clearTimeout(t0); t0 = setTimeout(() => $('msg').textContent = '', 4000); };
-const go = t => { $('ginfo').hidden = true; ['group','prof','admin'].forEach(x => $('tab-' + x).hidden = x !== t); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); $('msgs').scrollTop = 1e9; markRead(); };
+const go = t => { $('ginfo').hidden = true; ['chats','group','prof','admin'].forEach(x => $('tab-' + x).hidden = x !== t); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'group' ? 'chats' : t))); $('msgs').scrollTop = 1e9; markRead(); if (t === 'chats') paintList(); };
+$('cback').onclick = () => go('chats');
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 
 // ---- sign in / out ----
@@ -47,7 +50,7 @@ $('theme').onchange = () => { applyTheme($('theme').value); try { localStorage.s
 onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
-  stopChat();
+  stopChat(); stopList(); lastPhone = undefined;
   if (!u) { $('newpw').hidden = true; return; }
   const em = u.email.toLowerCase();
   isAdmin = em === SUPER || (await getDoc(doc(db, 'admins', em))).exists();
@@ -55,7 +58,8 @@ onAuthStateChanged(auth, async u => {
   $('addadm').hidden = em !== SUPER;
   await loadProfile();
   askNewPassword({db, auth, say}, profile);
-  go(profile && profile.groupId ? 'group' : 'prof');
+  initList({db, me, say, esc, go, getProfile: () => profile});
+  go(profile && (profile.groupId || hasPrefs(profile)) ? 'chats' : 'prof');
   if (isAdmin) loadAdmin();
 });
 
@@ -68,10 +72,22 @@ function showPrefs() {
   $('prefs').hidden = saved; $('prefstat').hidden = !saved;
   $('profsave').textContent = saved ? 'Save profile' : 'Save preferences';
 }
+// phones/{last 9 digits} -> {uid, name}: lets a saved contact be matched to their account (looked up one number at a time)
+let lastPhone;
+async function syncPhone(p) {
+  const k = key(p.phone), old = lastPhone === undefined ? '' : key(lastPhone);
+  if (lastPhone !== undefined && old === k) return;
+  lastPhone = p.phone || '';
+  try {
+    if (old.length >= 9 && old !== k) await deleteDoc(doc(db, 'phones', old));
+    if (k.length >= 9) await setDoc(doc(db, 'phones', k), {uid: me.uid, name: p.name || ''});
+  } catch (e) { console.error('phone directory', e); }
+}
 async function loadProfile() {
   const s = await getDoc(doc(db, 'users', me.uid));
   profile = s.exists() ? s.data() : null;
   const p = profile || {};
+  syncPhone(p);
   $('name').value = p.name || ''; $('phone').value = p.phone || '';
   editingPrefs = false;
   $('level').value = 'Beginner'; $('lead').value = 'Maybe'; setPicked('days'); setPicked('times');
@@ -93,7 +109,7 @@ $('prof').onsubmit = async e => {
     await loadProfile();
     if (!profile.groupId && hasPrefs(profile)) {
       await autoJoin(); await loadProfile();
-      if (profile.groupId) { say('Welcome! You are in your group.'); go('group'); }
+      if (profile.groupId) { say('Welcome! You are in your group.'); go('chats'); }
     }
   } catch (err) { say(err.message, 1); }
 };
@@ -172,9 +188,12 @@ async function showGroup() {
   $('empty').hidden = has; $('linkrow').hidden = true; stopReply(); $('ginfo').hidden = true;
   if (unsub) { unsub(); unsub = null; }
   stopChat(); delete box.dataset.ready;
+  const self = {name: (profile && profile.name) || '', phone: (profile && profile.phone) || ''};
   if (!has) {
+    startChat({db, me, gid: null, members: [], say, esc, self}); paintDots();
     $('empty').innerHTML = profile ? `<h2>Welcome, ${esc(profile.name)}</h2><p>Your preferences are saved. Your group chat appears here as soon as groups are formed.</p>`
       : '<h2>Welcome</h2><p>Open Settings (floating menu) and save your preferences to get a group.</p>';
+    paintList();
     return;
   }
   const g = (await getDoc(doc(db, 'groups', profile.groupId))).data();
@@ -196,7 +215,7 @@ async function showGroup() {
       ${ph && !who ? `<a class="ic" href="tel:${esc(ph)}" aria-label="Call"><i data-lucide="phone"></i></a><a class="ic" href="${waUrl(ph)}" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle"></i></a>` : ''}</div>`;
   }).join('');
   lucide.createIcons();
-  startChat({db, me, gid: profile.groupId, members: g.members, say, esc});
+  startChat({db, me, gid: profile.groupId, members: g.members, say, esc, self});
   paintDots();
   unsub = onSnapshot(query(collection(db, 'groups', profile.groupId, 'messages'), orderBy('createdAt'), limitToLast(100)), snap => {
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;

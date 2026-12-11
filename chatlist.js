@@ -28,7 +28,7 @@ const when = t => {
   if (diff === 1) return 'Yesterday';
   return d.toLocaleDateString([], {day: 'numeric', month: 'short'});
 };
-const label = m => m.deleted === true ? '🚫 This message was deleted' : m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + (m.dn || 'Document') : '');
+const label = m => m.deleted === true ? '🚫 This message was deleted' : m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + (m.dn || 'Document') : m.poll ? '📊 ' + (m.poll.q || 'Poll') : '');
 
 export function paintList() {
   if (!ctx) return;

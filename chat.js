@@ -2,7 +2,11 @@
 import * as CFG from './firebase-config.js';
 import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-const $ = id => document.getElementById(id);
+// A missing element (for example an old index.html) gets a harmless stand-in, so one missing piece can never blank the whole app.
+const NOEL = new Proxy(function () {}, {
+  get: (t, p) => p === Symbol.toPrimitive ? () => '' : p === 'children' ? [] : p === 'classList' ? {add() {}, remove() {}, toggle() {}, contains() { return false; }} : (p === 'dataset' || p === 'style') ? {} : (p === 'value' || p === 'textContent' || p === 'innerHTML') ? '' : p === 'hidden' ? true : NOEL,
+  set: () => true, apply: () => NOEL});
+const $ = id => document.getElementById(id) || NOEL;
 // esc has a safe default so this file can load before startChat() hands in the app's own version
 const escDef = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let db, me, gid, members = [], say, esc = escDef, self = {name: '', phone: ''};

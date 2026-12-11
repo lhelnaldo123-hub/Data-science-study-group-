@@ -20,6 +20,7 @@
   <label>Email<input id="email" type="email" autocomplete="email"></label>
   <label>Password (6 or more characters)<input id="pass" type="password" autocomplete="current-password"></label>
   <div class="row"><button id="signin">Sign in</button><button id="signup" class="alt">Create account</button></div>
+  <button id="google" class="alt wide"><i data-lucide="log-in"></i>Continue with Google</button>
 </section>
 
 <div id="shell" hidden>
@@ -38,7 +39,7 @@
 
   <section id="tab-prof" class="tab pad" hidden>
     <form id="prof">
-      <h2>Your preferences</h2>
+      <h2 id="ptitle">Your preferences</h2>
       <label>Full name<input id="name" required></label>
       <label>WhatsApp number<input id="phone" type="tel" required></label>
       <label>Your level
@@ -58,6 +59,11 @@
     <h2>Admin</h2>
     <p id="stats"></p>
     <button id="form" class="wide"><i data-lucide="wand-sparkles"></i>Form groups now</button>
+    <h3>Import from Google Form</h3>
+    <p class="hint">In Google Sheets: File, Download, CSV. Then choose that file here.</p>
+    <input id="csv" type="file" accept=".csv,text/csv">
+    <button id="imp" class="wide"><i data-lucide="upload"></i>Import people</button>
+    <button id="exp" class="alt wide"><i data-lucide="download"></i>Download groups list</button>
     <div id="addadm" hidden>
       <h3>Admins</h3>
       <div class="row"><input id="newadm" type="email" placeholder="Email of new admin"><button id="addbtn">Add</button></div>

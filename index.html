@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study Groups</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Study Groups</h1><button id="out" class="alt" hidden>Sign out</button></header>
+<main>
+<p id="msg" role="status"></p>
+
+<section id="auth" hidden>
+  <h2>Join a study group</h2>
+  <p>Create an account, tell us when you are free, and we place you in a group with the same schedule.</p>
+  <label>Email<input id="email" type="email" autocomplete="email"></label>
+  <label>Password (6 or more characters)<input id="pass" type="password" autocomplete="current-password"></label>
+  <div class="row"><button id="signin">Sign in</button><button id="signup" class="alt">Create account</button></div>
+</section>
+
+<div id="app" hidden>
+  <div id="group"></div>
+
+  <form id="prof">
+    <h2>Your preferences</h2>
+    <label>Full name<input id="name" required></label>
+    <label>WhatsApp number<input id="phone" type="tel" required></label>
+    <label>Your level
+      <select id="level"><option>Beginner</option><option>Some experience</option><option>Comfortable</option></select>
+    </label>
+    <fieldset id="days"><legend>Days you are free</legend></fieldset>
+    <fieldset id="times"><legend>Times you are free</legend></fieldset>
+    <label>Would you lead a session sometimes?
+      <select id="lead"><option>Yes</option><option selected>Maybe</option><option>No</option></select>
+    </label>
+    <button type="submit">Save preferences</button>
+  </form>
+
+  <section id="admin" hidden>
+    <h2>Admin</h2>
+    <p id="stats"></p>
+    <button id="form">Form groups now</button>
+    <div id="glist"></div>
+  </section>
+</div>
+</main>
+<script type="module" src="app.js"></script>
+<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body>
+</html>

@@ -324,3 +324,29 @@ textarea{display:block;width:100%;margin-top:4px;padding:12px;border:1px solid v
 .cbadge.at{background:#f0b429;color:#111}
 #isheet .hint{margin-bottom:4px}
 #isheet .mem:last-child{border-bottom:0}
+
+/* ---- polls, disappearing messages, private reply ---- */
+.tiles{grid-template-columns:repeat(4,1fr)}
+.c4{background:#f2994a}
+.poll{min-width:230px;max-width:100%}
+.pq{display:block;margin:2px 0 0}
+.pq::before{content:"📊 "}
+.ph{font-size:.72rem;color:var(--mut);margin-bottom:4px}
+.po{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;margin:4px 0 0;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.07);color:var(--ink);font-weight:500;text-align:left;overflow:hidden;border:1px solid transparent}
+.po .pb{position:absolute;left:0;top:0;bottom:0;background:rgba(0,168,132,.25);transition:width .25s}
+.po .pt{position:relative;flex:1;min-width:0;overflow-wrap:anywhere}
+.po .pn{position:relative;font-size:.8rem;color:var(--mut)}
+.po.on{border-color:var(--pri)}
+.m.sel .po,.m.sel .pw{pointer-events:none}
+.pf{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:.78rem;color:var(--mut)}
+.pw{background:transparent;color:var(--pri);padding:2px 6px;margin:0;font-size:.78rem;font-weight:600}
+.pv{margin-top:4px;padding-top:4px;border-top:1px solid var(--line);font-size:.8rem}
+#plopts input{margin:0 0 8px}
+#plsheet .chip{margin:10px 0 0}
+#dopts .pick{padding:10px 6px}
+#dopts .pick[disabled]{opacity:.55}
+#drbar{display:flex;gap:8px;align-items:center;padding:8px 12px 0;background:var(--chat)}
+#drbar .grow{border-left:4px solid var(--pri);background:var(--in);border-radius:8px;padding:6px 10px;min-width:0}
+#drbar b{display:block;font-size:.78rem;color:var(--pri)}
+#drbar span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mut)}
+#drbar .ic{padding:8px;border-radius:50%;background:var(--card);color:var(--ink)}

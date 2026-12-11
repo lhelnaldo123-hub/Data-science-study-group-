@@ -1,17 +1,23 @@
 // "Seen by" for the group chat, private chats, message selection (reply, copy, forward, delete), the person sheet, photos, voice notes and documents.
-import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import * as CFG from './firebase-config.js';
+import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const $ = id => document.getElementById(id);
 let db, me, gid, members = [], say, esc, self = {name: '', phone: ''};
+let people = {};                        // uid -> {name, phone} from the group's people list (always the newest number)
 let extra = {};                         // people outside my group (saved contacts and private chats): uid -> {name, phone}
 let onList = () => {};
 export const onChange = f => { onList = f; };
 export const setPeople = m => { extra = m || {}; };
-const who = uid => members.find(m => m.uid === uid) || extra[uid];
+const who = uid => {
+  const m = members.find(x => x.uid === uid) || extra[uid], p = people[uid];
+  return m && p && p.phone ? {...m, phone: p.phone} : m;
+};
 export function listData() { return {chats, last, reads, gid, me}; }
 let subs = [], dmSub = null, other = null;
 let reads = {}, chats = {}, last = {}, marked = 0;
 let pins = [], pinAt = 0, found = [], fi = -1, newCount = 0;
+let stars = new Map(), typingG = {}, tAt = {g: 0, d: 0}, tTimer = 0;   // starred messages, who is typing in the group
 let rec = null;                        // the voice note being recorded
 let sel = new Set(), selBox = null;   // selected message ids, and the chat box they are in
 
@@ -35,17 +41,69 @@ const extOf = n => (String(n).split('.').pop() || '').toLowerCase();
 const kb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 export const docHtml = m => (m.doc && /^data:/.test(m.doc) && m.dn)
   ? `<div class="doc" role="button" tabindex="0" data-src="${esc(m.doc)}" data-name="${esc(m.dn)}" data-size="${+m.ds || 0}"><span class="di"><i data-lucide="file-text"></i></span><span class="dt"><span class="dn">${esc(m.dn)}</span><span class="ds">${esc(extOf(m.dn).toUpperCase() || 'FILE')} · ${kb(+m.ds || 0)}</span></span><i data-lucide="download"></i></div>` : '';
+
+// ---- day headers ("Today", "Yesterday"), reactions, "edited" ----
+// ---- link previews: first link in a text message. Title and picture come from the free microlink.io service and are remembered on this phone. ----
+const URLRE = /https?:\/\/[^\s<]*[^\s<.,;:!?)\]]/;
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u.slice(0, 40); } };
+export const lpHtml = m => { const u = m.text && (String(m.text).match(URLRE) || [])[0]; return u ? `<div class="lp" data-u="${esc(u)}"><span class="lh">${esc(hostOf(u))}</span></div>` : ''; };
+let lpc = {}; try { lpc = JSON.parse(localStorage.getItem('sg-lp') || '{}'); } catch (e) {}
+const lpBusy = new Set();
+const fillLp = (el, d) => {
+  const h = hostOf(el.dataset.u);
+  el.innerHTML = (d.img ? `<img src="${esc(d.img)}" alt="" loading="lazy">` : '') + (d.title ? `<span class="lt">${esc(d.title)}</span>` : '') + (d.desc ? `<span class="ld">${esc(d.desc)}</span>` : '') + `<span class="lh">${esc(h)}</span>`;
+};
+export function hydrateLinks(root) {
+  root.querySelectorAll('.lp[data-u]').forEach(el => {
+    const u = el.dataset.u;
+    if (lpc[u]) return fillLp(el, lpc[u]);
+    if (lpBusy.has(u)) return; lpBusy.add(u);
+    fetch('https://api.microlink.io/?url=' + encodeURIComponent(u)).then(r => r.json()).then(j => {
+      const d = (j && j.data) || {};
+      lpc[u] = {title: String(d.title || '').slice(0, 100), desc: String(d.description || '').slice(0, 140), img: d.image && /^https:\/\//.test(d.image.url || '') ? d.image.url : ''};
+      const k = Object.keys(lpc); if (k.length > 150) k.slice(0, k.length - 150).forEach(x => delete lpc[x]);
+      try { localStorage.setItem('sg-lp', JSON.stringify(lpc)); } catch (e) {}
+      document.querySelectorAll('.lp[data-u]').forEach(x => { if (x.dataset.u === u) fillLp(x, lpc[u]); });
+    }).catch(() => {});
+  });
+}
+document.addEventListener('click', e => { const c = e.target.closest('.lp'); if (c && !sel.size) window.open(c.dataset.u, '_blank', 'noopener'); });
+
+export const stkHtml = m => (typeof m.stk === 'string' && m.stk) ? (([e, t]) => `<div class="stk" data-s="${esc(m.stk)}"><span>${esc(e)}</span>${t ? `<em>${esc(t)}</em>` : ''}</div>`)(m.stk.split('|')) : '';
+// ---- @mentions: "@Full Name" of a group member is highlighted (yours stands out) ----
+export const mentionHtml = html => {
+  if (html.indexOf('@') < 0) return html;
+  const mine = ((members.find(m => m.uid === (me && me.uid)) || {}).name || '').trim();
+  [...new Set(members.map(m => String(m.name || '').trim()).filter(Boolean))].sort((a, b) => b.length - a.length).forEach(n => {
+    const e = esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    html = html.replace(new RegExp('(^|\\s)(@' + e + ')(?=$|[\\s.,;:!?])', 'g'), (x, sp, tag) => sp + '<span class="mn' + (n === mine ? ' me' : '') + '">' + tag + '</span>');
+  });
+  return html;
+};
+const dayName = t => {
+  const d = new Date(t), n = new Date(), k = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), diff = Math.round((k(n) - k(d)) / 864e5);
+  return diff <= 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString([], {weekday: 'long', day: 'numeric', month: 'short'});
+};
+export const dayHtml = (prev, cur) => !cur || (prev && new Date(prev).toDateString() === new Date(cur).toDateString()) ? '' : `<div class="day"><span>${esc(dayName(cur))}</span></div>`;
+const rxCache = {};                     // message id -> {uid: emoji}
+export const rxHtml = (id, m) => {
+  const r = rxCache[id] = (m.rx && typeof m.rx === 'object') ? m.rx : {}, by = {};
+  Object.values(r).forEach(e => { if (typeof e === 'string' && e) by[e] = (by[e] || 0) + 1; });
+  const list = Object.entries(by); if (!list.length) return '';
+  return `<div class="rx">${list.map(([e, n]) => `<span class="rxc${r[me.uid] === e ? ' mine' : ''}" data-id="${esc(id)}" data-e="${esc(e)}">${esc(e)}${n > 1 ? `<i>${n}</i>` : ''}</span>`).join('')}</div>`;
+};
 const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '233' + d.slice(1); return 'https://wa.me/' + d; };
 
 export function stopChat() {
   subs.forEach(f => f()); subs = []; closeDm(); cancelRec();
+  stars = new Map(); typingG = {}; clearTimeout(tTimer);
   reads = {}; chats = {}; last = {}; marked = 0; pins = []; pinAt = 0; newCount = 0; closeSearch(); paintPins(); paintDown();
 }
 
 export function startChat(ctx) {
   stopChat();
   ({db, me, gid, members, say, esc} = ctx);
-  self = ctx.self || self;
+  self = ctx.self || self; people = ctx.people || {};
   if (gid) {
     subs.push(onSnapshot(collection(db, 'groups', gid, 'reads'), s => {
       reads = Object.fromEntries(s.docs.map(d => [d.id, ms(d.data({serverTimestamps: 'estimate'}).at)]));
@@ -56,9 +114,17 @@ export function startChat(ctx) {
       pinAt = pins.length - 1; paintPins(); paintSel();
     }, e => say(e.message, 1)));
   }
+  subs.push(onSnapshot(collection(db, 'users', me.uid, 'stars'), s => {
+    stars = new Map(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
+    paintStars(); paintStarView();
+  }, e => say(e.message, 1)));
+  if (gid) subs.push(onSnapshot(collection(db, 'groups', gid, 'typing'), s => {
+    typingG = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'}).at]));
+    paintTyping();
+  }, () => {}));
   subs.push(onSnapshot(query(collection(db, 'dms'), where('members', 'array-contains', me.uid)), s => {
     chats = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
-    paintDots(); paintDmSeen(); markDm();
+    paintDots(); paintDmSeen(); markDm(); paintTyping();
   }, e => say(e.message, 1)));
 }
 
@@ -73,7 +139,7 @@ function applyHidden(box) {
 
 // ---- group "Seen by" ----
 export function groupMessages(map) {
-  last = map; applyHidden($('msgs')); paintSel(); icons(); markRead(); paintSeen(); paintPins(); paintDown(); if (!$('sbar').hidden) runSearch(true); onList();
+  last = map; applyHidden($('msgs')); paintSel(); hydrateLinks($('msgs')); paintStars(); icons(); markRead(); paintSeen(); paintPins(); paintDown(); if (!$('sbar').hidden) runSearch(true); onList();
 }
 
 export function markRead() {
@@ -115,13 +181,16 @@ export function openDm(uid, info) {
   if (!who(uid) && info) extra[uid] = info;
   const w = who(uid); if (!w) return;
   closeDm(); other = uid;
-  $('dmname').textContent = w.name; $('dmsub').textContent = (w.phone ? w.phone + ' · ' : '') + 'tap for options'; $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
+  $('dmname').textContent = w.name; $('dmsub').dataset.base = (w.phone ? w.phone + ' · ' : '') + 'tap for options'; $('dmsub').textContent = $('dmsub').dataset.base; $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
+  paintTyping();
   dmSub = onSnapshot(query(collection(db, 'dms', pid(uid), 'messages'), orderBy('createdAt'), limitToLast(100)), s => {
+    let prev = 0;
     $('dmmsgs').innerHTML = s.docs.map(d => {
-      const m = d.data({serverTimestamps: 'estimate'}), mine = m.uid === me.uid;
-      return `<div class="m ${mine ? 'me' : ''}" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${ms(m.createdAt)}">${m.fwd ? FWD : ''}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${esc(m.text)}</p>` : ''}<small>${clock(m.createdAt)}<span class="seen"></span></small></div>`;
+      const m = d.data({serverTimestamps: 'estimate'}), mine = m.uid === me.uid, t = ms(m.createdAt), day = dayHtml(prev, t); if (t) prev = t;
+      if (m.deleted === true) return day + `<div class="m ${mine ? 'me' : ''} del" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}"><span class="gone">🚫 This message was deleted</span><small>${clock(m.createdAt)}<span class="seen"></span></small></div>`;
+      return day + `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}">${m.fwd ? FWD : ''}${stkHtml(m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${esc(m.text)}</p>` : ''}${lpHtml(m)}${rxHtml(d.id, m)}<small>${m.edited === true ? 'edited · ' : ''}${clock(m.createdAt)}<span class="seen"></span></small></div>`;
     }).join('');
-    applyHidden($('dmmsgs')); paintSel(); icons();
+    applyHidden($('dmmsgs')); paintSel(); hydrateLinks($('dmmsgs')); paintStars(); icons();
     paintDmSeen(); markDm(); $('dmmsgs').scrollTop = 1e9;
   }, e => say(e.message, 1));
 }
@@ -142,7 +211,7 @@ function markDm() {
 // one place that writes a private message, and one for the group
 async function putDm(uid, data) {
   const id = pid(uid), b = writeBatch(db);
-  const lt = String(data.text || (data.img ? '📷 Photo' : data.aud ? '🎤 Voice message' : data.doc ? '📄 ' + data.dn : '')).slice(0, 80);
+  const lt = String(data.text || (data.stk ? '🙂 Sticker' : data.img ? '📷 Photo' : data.aud ? '🎤 Voice message' : data.doc ? '📄 ' + data.dn : '')).slice(0, 80);
   b.set(doc(db, 'dms', id), {members: id.split('_'), by: me.uid, at: serverTimestamp(), lt, nm: {[me.uid]: self.name || 'Someone'}, ph: {[me.uid]: self.phone || ''}}, {merge: true});
   b.set(doc(collection(db, 'dms', id, 'messages')), {uid: me.uid, createdAt: serverTimestamp(), ...data});
   await b.commit();
@@ -167,7 +236,7 @@ document.addEventListener('visibilitychange', () => { markRead(); markDm(); });
 
 // ---- selecting messages (works in the group chat and in private chats) ----
 const textOf = el => (el.querySelector('p') || {}).textContent || '';
-const label = el => textOf(el) || (el.querySelector('.vn') ? '🎤 Voice message' : el.querySelector('.doc') ? '📄 ' + el.querySelector('.doc').dataset.name : '📷 Photo');
+const label = el => textOf(el) || (el.querySelector('.gone') ? '🚫 Deleted message' : el.querySelector('.stk') ? '🙂 Sticker' : el.querySelector('.vn') ? '🎤 Voice message' : el.querySelector('.doc') ? '📄 ' + el.querySelector('.doc').dataset.name : '📷 Photo');
 const ordered = () => selBox ? [...selBox.querySelectorAll('.m.sel')] : [];
 const path = box => box.id === 'msgs' ? ['groups', gid, 'messages'] : ['dms', pid(other), 'messages'];
 
@@ -183,7 +252,13 @@ function paintSel() {
   $('selbar').hidden = !sel.size;
   $('selcount').textContent = sel.size;
   const one = sel.size === 1 && selBox && selBox.id === 'msgs';
-  $('selreply').hidden = !one; $('selpin').hidden = !one;
+  const el1 = sel.size === 1 && selBox ? selBox.querySelector(`.m[data-id="${CSS.escape([...sel][0])}"]`) : null;
+  const dead = !!(el1 && el1.classList.contains('del'));
+  $('selreply').hidden = !one || dead; $('selpin').hidden = !one || dead;
+  $('selreact').hidden = !el1 || dead; $('qr').hidden = !el1 || dead;
+  $('selinfo').hidden = !(el1 && !dead && el1.classList.contains('me'));
+  $('selstar').hidden = dead;
+  $('seledit').hidden = !(el1 && el1.classList.contains('me') && el1.querySelector('p') && !el1.querySelector('img.pic, .vn, .doc'));
   if (one) { const was = pins.some(p => p.id === [...sel][0]); $('selpin').innerHTML = `<i data-lucide="${was ? 'pin-off' : 'pin'}"></i>`; $('selpin').setAttribute('aria-label', was ? 'Unpin message' : 'Pin message'); icons(); }
 }
 function clearSel() { sel.clear(); selBox = null; paintSel(); }
@@ -253,13 +328,13 @@ $('selcopy').onclick = async () => {
 // forward
 let fwdItems = [], fwdTo = new Set();
 const itemOf = el => {
-  const i = el.querySelector('img.pic'), a = el.querySelector('.vn audio'), d = el.querySelector('.doc');
-  return {text: textOf(el), img: i ? i.src : '', w: i ? +i.dataset.w : 0, h: i ? +i.dataset.h : 0, aud: a ? a.getAttribute('src') : '', dur: a ? +a.closest('.vn').dataset.dur : 0,
+  const i = el.querySelector('img.pic'), a = el.querySelector('.vn audio'), d = el.querySelector('.doc'), k = el.querySelector('.stk');
+  return {stk: k ? k.dataset.s : '', text: textOf(el), img: i ? i.src : '', w: i ? +i.dataset.w : 0, h: i ? +i.dataset.h : 0, aud: a ? a.getAttribute('src') : '', dur: a ? +a.closest('.vn').dataset.dur : 0,
     doc: d ? d.dataset.src : '', dn: d ? d.dataset.name : '', ds: d ? +d.dataset.size : 0};
 };
-const payOf = x => ({text: x.text.slice(0, 1000), fwd: true, ...(x.img ? {img: x.img, w: x.w || 4, h: x.h || 3} : {}), ...(x.aud ? {aud: x.aud, dur: x.dur || 1} : {}), ...(x.doc ? {doc: x.doc, dn: x.dn, ds: x.ds || 1} : {})});
+const payOf = x => ({text: x.text.slice(0, 1000), fwd: true, ...(x.stk ? {stk: x.stk} : {}), ...(x.img ? {img: x.img, w: x.w || 4, h: x.h || 3} : {}), ...(x.aud ? {aud: x.aud, dur: x.dur || 1} : {}), ...(x.doc ? {doc: x.doc, dn: x.dn, ds: x.ds || 1} : {})});
 $('selfwd').onclick = () => {
-  fwdItems = ordered().map(itemOf).filter(x => x.text || x.img || x.aud || x.doc); if (!fwdItems.length) return;
+  fwdItems = ordered().map(itemOf).filter(x => x.text || x.img || x.aud || x.doc || x.stk); if (!fwdItems.length) return;
   fwdTo.clear();
   const t = gid ? [{id: 'group', name: $('gname').textContent || 'Group chat', sub: 'Group chat'}] : [];
   const seen = new Set();
@@ -302,7 +377,8 @@ $('dlgme').onclick = () => {
 $('dlgall').onclick = async () => {
   const ids = [...sel], p = selBox ? path(selBox) : null; $('dlg').hidden = true; clearSel();
   if (!p) return;
-  try { await Promise.all(ids.map(i => deleteDoc(doc(db, ...p, i)))); say('Deleted for everyone.'); }
+  const gone = () => ({text: '', deleted: true, img: deleteField(), w: deleteField(), h: deleteField(), aud: deleteField(), dur: deleteField(), doc: deleteField(), dn: deleteField(), ds: deleteField(), stk: deleteField(), rx: deleteField(), replyTo: deleteField(), fwd: deleteField(), edited: deleteField()});
+  try { await Promise.all(ids.map(i => updateDoc(doc(db, ...p, i), gone()))); say('Deleted for everyone.'); }
   catch (err) { say(err.message, 1); }
 };
 
@@ -332,7 +408,7 @@ document.body.append(fdoc);
 
 // ---- photos: attach menu, camera, gallery, preview, full-screen view ----
 // Photos are shrunk on the phone and stored inside the message, so no Firebase Storage is needed.
-const shrink = file => new Promise((ok, no) => {
+export const shrink = file => new Promise((ok, no) => {
   const url = URL.createObjectURL(file), im = new Image();
   im.onerror = () => { URL.revokeObjectURL(url); no(new Error('bad image')); };
   im.onload = () => {
@@ -580,3 +656,240 @@ function paintDown() {
 export function bumpUnread(n) { newCount += n; paintDown(); }
 gbox().addEventListener('scroll', paintDown, {passive: true});
 $('down').onclick = () => { newCount = 0; gbox().scrollTo({top: gbox().scrollHeight, behavior: 'smooth'}); };
+
+
+// ---- reactions: select one message, tap the smile button, pick an emoji (tap your own emoji again to remove it) ----
+const REACT = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+let rTarget = null;
+$('rrow').innerHTML = REACT.map(e => `<button type="button" class="rpick">${e}</button>`).join('');
+$('selreact').onclick = () => {
+  const el = ordered()[0]; if (!el) return;
+  rTarget = {id: el.dataset.id, box: selBox}; clearSel(); $('rsheet').hidden = false;
+};
+async function react(box, mid, e) {
+  const mine = (rxCache[mid] || {})[me.uid];
+  try { await updateDoc(doc(db, ...path(box), mid), {['rx.' + me.uid]: mine === e ? deleteField() : e}); }
+  catch (err) { say(err.message, 1); }
+}
+$('rrow').onclick = e => {
+  const b = e.target.closest('.rpick'); if (!b || !rTarget) return;
+  const t = rTarget; rTarget = null; $('rsheet').hidden = true; react(t.box, t.id, b.textContent);
+};
+document.addEventListener('click', e => {
+  const c = e.target.closest('.rxc'); if (!c || sel.size) return;
+  const box = c.closest('#msgs, #dmmsgs'); if (box) react(box, c.dataset.id, c.dataset.e);
+});
+
+// ---- edit your own text message ----
+let eTarget = null;
+$('seledit').onclick = () => {
+  const el = ordered()[0]; if (!el) return;
+  eTarget = {id: el.dataset.id, box: selBox, old: textOf(el)}; clearSel();
+  $('etext').value = eTarget.old; $('esheet').hidden = false; setTimeout(() => $('etext').focus(), 50);
+};
+$('ecancel').onclick = () => { eTarget = null; $('esheet').hidden = true; };
+$('esave').onclick = async () => {
+  if (!eTarget) return;
+  const t = eTarget, text = $('etext').value.trim().slice(0, 1000);
+  if (!text) return say('A message cannot be empty.', 1);
+  eTarget = null; $('esheet').hidden = true;
+  if (text === t.old) return;
+  try { await updateDoc(doc(db, ...path(t.box), t.id), {text, edited: true}); say('Message edited.'); }
+  catch (err) { say(err.message, 1); }
+};
+$('etext').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('esave').click(); } });
+
+// ---- emoji, stickers and GIFs (one sheet with three tabs; stays open for emoji so you can pick several) ----
+const EMOJI = ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','🙂','😉','😍','🥰','😘','😋','😎','🤩','🥳','🤔','😐','😴','😢','😭','😤','😡','🤯','😱','🙄','👍','👎','👏','🙌','🙏','💪','👌','✌️','🤝','👋','🤞','❤️','💔','🔥','⭐','🎉','🎓','📚','💻','📊','📈','✅','❌','❓','💡','⏰','📅','☕','🍕','🙈'];
+// stickers are sent as "emoji|caption" (no image file needed)
+const STICKERS = [['🎓','Let\'s go!'],['👏','Well done'],['🔥','On fire'],['🤝','Deal'],['😴','Sleepy'],['🤯','Mind blown'],['🙏','Thank you'],['💡','Got it!'],['😅','Oops'],['📚','Study time'],['☕','Break?'],['⏰','Running late'],['😂','LOL'],['❤️','Love it'],['👍','Nice'],['🎉','Yay!'],['😭','Help'],['🤔','Hmm'],['🙌','Great job'],['💻','Coding'],['📊','Data!'],['✅','Done'],['🐍','Python'],['🚀','Launch']];
+let emoTo = 'text', gifsLoaded = false, gifList = [];
+$('egrid').innerHTML = EMOJI.map(e => `<button type="button">${e}</button>`).join('');
+$('sgrid').innerHTML = STICKERS.map(([e, t]) => `<button type="button" class="sk" data-s="${esc(e + '|' + t)}"><span>${e}</span><em>${esc(t)}</em></button>`).join('');
+const showTab = t => {
+  document.querySelectorAll('#etabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('egrid').hidden = t !== 'emoji'; $('sgrid').hidden = t !== 'stk'; $('ggrid').hidden = t !== 'gif';
+  if (t === 'gif' && !gifsLoaded) loadGifs('');
+};
+$('etabs').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.t); };
+const openEmo = id => { emoTo = id; $('epick').hidden = false; };
+$('emo').onclick = () => openEmo('text');
+$('dmemo').onclick = () => openEmo('dmtext');
+$('egrid').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = $(emoTo), s = i.selectionStart ?? i.value.length, t = i.selectionEnd ?? s;
+  i.value = i.value.slice(0, s) + b.textContent + i.value.slice(t);
+  const p = s + b.textContent.length; try { i.setSelectionRange(p, p); } catch (x) {}
+  i.dispatchEvent(new Event('input'));
+};
+async function sendEmo(data) {
+  const to = emoTo === 'text' ? 'group' : other;
+  if (to !== 'group' && !to) return;
+  $('epick').hidden = true;
+  try { to === 'group' ? await putGroup(data) : await putDm(to, data); }
+  catch (err) { say(err.message, 1); }
+}
+$('sgrid').onclick = e => { const b = e.target.closest('.sk'); if (b) sendEmo({text: '', stk: b.dataset.s}); };
+
+// GIFs: from your phone (small files only), or searched on Giphy when a key is set in firebase-config.js (GIPHY_KEY).
+const MAXGIF = 450 * 1024, GKEY = CFG.GIPHY_KEY || '';
+const asData = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('read')); r.readAsDataURL(blob); });
+const dims = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok({w: i.naturalWidth, h: i.naturalHeight}); i.onerror = () => no(new Error('bad')); i.src = url; });
+$('gfile').onclick = () => $('fgif').click();
+$('fgif').onchange = async () => {
+  const f = $('fgif').files[0]; $('fgif').value = ''; if (!f) return;
+  if (f.type !== 'image/gif') return say('Choose a GIF file.', 1);
+  if (f.size > MAXGIF) return say('That GIF is too big. The limit is 450 KB.', 1);
+  try { const url = await asData(f), d = await dims(url); sendEmo({text: '', img: url, w: d.w, h: d.h}); }
+  catch (err) { say('Could not use that GIF.', 1); }
+};
+async function loadGifs(q) {
+  if (!GKEY) { $('gq').hidden = true; $('gnote').textContent = 'Send a GIF from your phone. (Admin: add a Giphy key to firebase-config.js to search GIFs here.)'; return; }
+  $('gnote').textContent = 'Loading...';
+  try {
+    const u = `https://api.giphy.com/v1/gifs/${q ? 'search' : 'trending'}?api_key=${encodeURIComponent(GKEY)}&limit=24&rating=g${q ? '&q=' + encodeURIComponent(q) : ''}`;
+    gifList = (await (await fetch(u)).json()).data || []; gifsLoaded = true;
+    $('gres').innerHTML = gifList.map((g, i) => { const r = g.images.fixed_height_small || g.images.preview_gif; return r ? `<img src="${esc(r.url)}" data-i="${i}" alt="GIF">` : ''; }).join('');
+    $('gnote').textContent = gifList.length ? '' : 'No GIFs found.';
+  } catch (err) { $('gnote').textContent = 'Could not load GIFs.'; }
+}
+let gt = 0;
+$('gq').oninput = () => { clearTimeout(gt); gt = setTimeout(() => loadGifs($('gq').value.trim()), 400); };
+$('gres').onclick = async e => {
+  const im = e.target.closest('img'); if (!im) return;
+  const g = gifList[+im.dataset.i]; if (!g) return;
+  const r = ['fixed_height', 'fixed_height_small', 'fixed_width_small', 'downsized_small'].map(k => g.images[k]).find(x => x && x.url && +x.size > 0 && +x.size <= MAXGIF);
+  if (!r) return say('That GIF is too big to send. Try another.', 1);
+  try {
+    const url = await asData(await (await fetch(r.url)).blob());
+    if (!/^data:image\/gif/.test(url) || url.length >= 650000) return say('That GIF is too big to send. Try another.', 1);
+    sendEmo({text: '', img: url, w: parseInt(r.width) || 200, h: parseInt(r.height) || 200});
+  } catch (err) { say('Could not load that GIF.', 1); }
+};
+
+// quick reactions: long-press a message, then tap a heart, a thumbs up, or + for more
+$('qr').onclick = e => {
+  const b = e.target.closest('button'), el = ordered()[0]; if (!b || !el) return;
+  const t = {id: el.dataset.id, box: selBox}; clearSel();
+  if (b.dataset.e === 'more') { rTarget = t; $('rsheet').hidden = false; } else react(t.box, t.id, b.dataset.e);
+};
+['rsheet', 'esheet', 'epick'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === id) { $(id).hidden = true; if (id === 'rsheet') rTarget = null; if (id === 'esheet') eTarget = null; } }));
+
+
+// ---- starred messages (saved in your account, so they follow you to other phones) ----
+function paintStars() {
+  document.querySelectorAll('#msgs .m[data-id], #dmmsgs .m[data-id]').forEach(el => el.classList.toggle('starred', stars.has(el.dataset.id)));
+}
+$('selstar').onclick = async () => {
+  const els = ordered(); if (!els.length || !selBox) return;
+  const isG = selBox.id === 'msgs', to = other || '', all = els.every(el => stars.has(el.dataset.id));
+  const ch = isG ? ($('gname').textContent || 'Group chat') : ((who(to) || {}).name || 'Chat');
+  clearSel();
+  try {
+    await Promise.all(els.map(el => {
+      const id = el.dataset.id, ref = doc(db, 'users', me.uid, 'stars', id);
+      if (all) return deleteDoc(ref);
+      const name = el.classList.contains('me') ? 'You' : ((el.querySelector('.who') || {}).textContent || ch);
+      const at = isG ? ms((last[id] || {}).createdAt) : (+el.dataset.at || 0);
+      return setDoc(ref, {t: label(el).slice(0, 200), by: name.slice(0, 80), ch: ch.slice(0, 80), kind: isG ? 'g' : 'd', to: isG ? '' : String(to).slice(0, 60), at, ca: serverTimestamp()});
+    }));
+    say(all ? 'Removed from starred.' : 'Starred.');
+  } catch (err) { say(err.message, 1); }
+};
+function paintStarView() {
+  if ($('starview').hidden) return;
+  const a = [...stars.entries()].sort((x, y) => (y[1].at || 0) - (x[1].at || 0));
+  $('starlist').innerHTML = a.length ? a.map(([id, v]) => `<div class="card star" data-k="${esc(v.kind)}" data-to="${esc(v.to || '')}" data-ch="${esc(v.ch)}"><div class="stt"><b>${esc(v.by)}</b><small>${esc(v.ch)}${v.at ? ' · ' + new Date(v.at).toLocaleDateString([], {day: 'numeric', month: 'short'}) : ''}</small></div><p>${esc(v.t)}</p><button type="button" class="alt" data-unstar="${esc(id)}">Remove star</button></div>`).join('')
+    : '<p class="hint">No starred messages yet. Select a message and tap the star.</p>';
+  icons();
+}
+$('starbtn').onclick = () => { $('starview').hidden = false; paintStarView(); };
+$('starback').onclick = () => $('starview').hidden = true;
+$('starlist').onclick = async e => {
+  const u = e.target.closest('[data-unstar]');
+  if (u) { try { await deleteDoc(doc(db, 'users', me.uid, 'stars', u.dataset.unstar)); } catch (err) { say(err.message, 1); } return; }
+  const c = e.target.closest('.card.star'); if (!c) return;
+  $('starview').hidden = true;
+  if (c.dataset.k === 'g') document.dispatchEvent(new CustomEvent('open-group'));
+  else if (c.dataset.to) openDm(c.dataset.to, {name: c.dataset.ch, phone: ''});
+};
+
+// ---- typing indicator: a small timestamp is written (at most every 3 seconds) while you type ----
+const fresh = t => !!t && Date.now() - ms(t) < 6000;
+const lastFrom = uid => Math.max(0, ...Object.values(last).filter(m => m.uid === uid).map(m => ms(m.createdAt)));
+export function typingOf(uid) {
+  const c = chats[pid(uid)] || {}, t = (c.typing || {})[uid];
+  return fresh(t) && !(c.by === uid && ms(c.at) >= ms(t));
+}
+function paintTyping() {
+  clearTimeout(tTimer); let again = false;
+  if (gid && me) {
+    const names = members.filter(m => m.uid !== me.uid && fresh(typingG[m.uid]) && lastFrom(m.uid) < ms(typingG[m.uid])).map(m => String(m.name || '').split(' ')[0]);
+    again = names.length > 0;
+    const g = $('gsub');
+    g.textContent = names.length ? (names.length > 2 ? 'Several people are typing...' : names.join(' and ') + (names.length > 1 ? ' are' : ' is') + ' typing...') : (g.dataset.names || g.textContent);
+  }
+  if (other) {
+    const on = typingOf(other); again = again || on;
+    $('dmsub').textContent = on ? 'typing...' : ($('dmsub').dataset.base || '');
+  }
+  if (again) tTimer = setTimeout(paintTyping, 1500);
+  onList();
+}
+function typed(kind) {
+  const now = Date.now(); if (now - tAt[kind] < 3000) return;
+  if (kind === 'g') {
+    if (!gid) return; tAt.g = now;
+    setDoc(doc(db, 'groups', gid, 'typing', me.uid), {at: serverTimestamp()}).catch(() => {});
+  } else {
+    if (!other) return; const id = pid(other); if (!chats[id]) return; tAt.d = now;   // only in chats that already exist
+    setDoc(doc(db, 'dms', id), {members: id.split('_'), typing: {[me.uid]: serverTimestamp()}}, {merge: true}).catch(() => {});
+  }
+}
+$('text').addEventListener('input', () => { if ($('text').value) typed('g'); });
+$('dmtext').addEventListener('input', () => { if ($('dmtext').value) typed('d'); });
+
+
+// ---- type @ in the group box to pick a member ----
+const mq = () => {
+  const i = $('text').selectionStart ?? $('text').value.length, m = /(^|\s)@([^\s@]*)$/.exec($('text').value.slice(0, i));
+  return m ? {q: m[2].toLowerCase(), from: i - m[2].length - 1, to: i} : null;
+};
+function paintMent() {
+  const q = gid && mq();
+  const list = q ? members.filter(m => m.uid !== me.uid && !String(m.uid).startsWith('imp_') && String(m.name || '').toLowerCase().includes(q.q)).slice(0, 6) : [];
+  $('ment').hidden = !list.length;
+  $('ment').innerHTML = list.map(m => `<button type="button" data-n="${esc(m.name)}"><span class="av">${esc((m.name || '?').trim().charAt(0).toUpperCase())}</span>${esc(m.name)}</button>`).join('');
+}
+$('text').addEventListener('input', paintMent);
+$('text').addEventListener('click', paintMent);
+$('send').addEventListener('submit', () => setTimeout(paintMent, 0));
+$('ment').onclick = e => {
+  const b = e.target.closest('button'), q = mq(); if (!b || !q) return;
+  const t = $('text'), ins = '@' + b.dataset.n + ' ';
+  t.value = t.value.slice(0, q.from) + ins + t.value.slice(q.to);
+  const p = q.from + ins.length; t.focus(); try { t.setSelectionRange(p, p); } catch (x) {}
+  t.dispatchEvent(new Event('input'));
+};
+
+// ---- message info: when it was sent, who has seen it, who reacted ----
+const when = t => t ? new Date(t).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
+const infoRows = (title, rows) => rows.length ? `<h3>${title}</h3>` + rows.map(r => `<div class="mem"><div class="av">${esc((r.name || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><b>${esc(r.name)}</b><small>${esc(r.sub)}</small></div></div>`).join('') : '';
+$('selinfo').onclick = () => {
+  const el = ordered()[0]; if (!el || !selBox) return;
+  const isG = selBox.id === 'msgs', id = el.dataset.id, at = isG ? ms((last[id] || {}).createdAt) : (+el.dataset.at || 0), o = other;
+  clearSel();
+  let h = `<p class="hint">Sent ${esc(when(at))}</p>`;
+  if (isG) {
+    const others = members.filter(m => m.uid !== me.uid && !String(m.uid).startsWith('imp_')), sn = others.filter(m => (reads[m.uid] || 0) >= at);
+    h += infoRows('Seen by', sn.map(m => ({name: m.name, sub: 'Opened the chat ' + when(reads[m.uid])})));
+    h += infoRows('Not seen yet', others.filter(m => !sn.includes(m)).map(m => ({name: m.name, sub: 'Delivered'})));
+  } else if (o) {
+    const t = ms(((chats[pid(o)] || {}).seen || {})[o]);
+    h += t >= at && at ? infoRows('Seen', [{name: (who(o) || {}).name || 'Them', sub: 'Opened the chat ' + when(t)}]) : '<h3>Not seen yet</h3><p class="hint">Delivered</p>';
+  }
+  const rx = Object.entries(rxCache[id] || {}).filter(([, e]) => e);
+  h += infoRows('Reactions', rx.map(([u, e]) => ({name: u === me.uid ? 'You' : ((who(u) || {}).name || 'Someone'), sub: e})));
+  $('ibody').innerHTML = h; $('isheet').hidden = false;
+};
+$('isheet').addEventListener('click', e => { if (e.target.id === 'isheet') $('isheet').hidden = true; });

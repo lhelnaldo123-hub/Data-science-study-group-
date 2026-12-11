@@ -108,3 +108,35 @@ button:disabled{opacity:.45;cursor:default}
 .tick svg{width:16px;height:16px}
 .pick.on{background:rgba(0,168,132,.12)}
 .pick.on .tick{background:var(--pri);border-color:var(--pri);color:#fff}
+
+/* ---- attach menu, photos ---- */
+#send .att,#dmsend .att{background:transparent;color:var(--mut);width:42px;padding:0}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:6px 0}
+.tile{flex-direction:column;gap:8px;background:transparent;color:var(--ink);font-weight:500;font-size:.9rem;padding:10px 4px}
+.disc{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.disc svg{width:26px;height:26px}
+.c1{background:#e0457b}.c2{background:#7b4bd6}.c3{background:#2f80ed}
+img.pic{display:block;width:260px;max-width:100%;max-height:340px;object-fit:cover;border-radius:8px;margin:2px 0 4px;cursor:zoom-in;-webkit-user-drag:none}
+.m.sel img.pic{pointer-events:none}
+#pv .sheet{display:flex;flex-direction:column;gap:10px}
+#pvimg{display:block;width:100%;max-height:52dvh;object-fit:contain;border-radius:12px;background:#000}
+#pvcap{margin:0}
+#pv .row{margin-top:0}
+#viewer{align-items:center;background:rgba(0,0,0,.94);z-index:13}
+#vimg{max-width:100%;max-height:100dvh;object-fit:contain}
+
+/* ---- voice notes ---- */
+.rec{display:none;align-items:center;gap:10px;flex:1;min-width:0;background:var(--in);border-radius:999px;padding:0 4px 0 16px;height:46px}
+.recording .rec{display:flex}
+.recording>:not(.rec){display:none!important}
+.rec .dot{width:10px;height:10px;border-radius:50%;background:#e53935;animation:blink 1s infinite;flex:none}
+@keyframes blink{50%{opacity:.25}}
+.rec time{flex:1;font-variant-numeric:tabular-nums}
+#send .rec button,#dmsend .rec button{width:38px;height:38px}
+#send .rcancel,#dmsend .rcancel{background:transparent;color:var(--bad);border:1px solid var(--line)}
+.vn{display:flex;align-items:center;gap:8px;width:240px;max-width:100%;padding:2px 0}
+.vn .vplay{width:38px;height:38px;padding:0;border-radius:50%;flex:none;font-size:13px}
+.vbar{flex:1;height:22px;position:relative;cursor:pointer}
+.vbar::before{content:"";position:absolute;left:0;right:0;top:9px;height:4px;border-radius:2px;background:rgba(128,128,128,.4)}
+.vbar i{position:absolute;left:0;top:9px;height:4px;border-radius:2px;background:var(--pri);width:0}
+.vn span{font-size:.75rem;color:var(--mut);min-width:34px;text-align:right}

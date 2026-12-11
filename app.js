@@ -113,7 +113,8 @@ const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWit
 const msgHtml = (id, m) => {
   const mine = m.uid === me.uid, d = m.createdAt && m.createdAt.toDate();
   const q = m.replyTo ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
-  return `<div class="m ${mine ? 'me' : ''}" data-id="${id}">${mine ? '' : `<b>${esc(m.name)}</b>`}${q}<p>${link(m.text)}</p><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
+  const f = m.fwd ? '<div class="fwd"><i data-lucide="forward"></i>Forwarded</div>' : '';
+  return `<div class="m ${mine ? 'me' : ''}" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}<p>${link(m.text)}</p><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
 };
 function startReply(id) {
   const m = M[id]; if (!m) return;
@@ -122,11 +123,12 @@ function startReply(id) {
   $('rbar').hidden = false; $('text').focus();
 }
 const stopReply = () => { R = null; $('rbar').hidden = true; };
+document.addEventListener('msg-reply', e => startReply(e.detail));
 $('rx').onclick = stopReply;
 // swipe a message to the right to reply (double click works on a computer)
 let sw = null;
 const box = $('msgs');
-box.addEventListener('touchstart', e => { const el = e.target.closest('.m'); if (!el || e.target.closest('a')) return; const t = e.touches[0]; sw = {el, x: t.clientX, y: t.clientY, dx: 0, lock: null}; }, {passive: true});
+box.addEventListener('touchstart', e => { if (document.body.classList.contains('selecting')) return; const el = e.target.closest('.m'); if (!el || e.target.closest('a')) return; const t = e.touches[0]; sw = {el, x: t.clientX, y: t.clientY, dx: 0, lock: null}; }, {passive: true});
 box.addEventListener('touchmove', e => {
   if (!sw) return; const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
   if (sw.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sw.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
@@ -139,7 +141,7 @@ const endSwipe = () => {
   sw = null;
 };
 box.addEventListener('touchend', endSwipe); box.addEventListener('touchcancel', endSwipe);
-box.addEventListener('dblclick', e => { const el = e.target.closest('.m'); if (el) startReply(el.dataset.id); });
+box.addEventListener('dblclick', e => { if (document.body.classList.contains('selecting')) return; const el = e.target.closest('.m'); if (el) startReply(el.dataset.id); });
 box.addEventListener('click', e => {
   const q = e.target.closest('.q'); if (!q) return;
   const el = box.querySelector(`.m[data-id="${CSS.escape(q.dataset.to)}"]`);

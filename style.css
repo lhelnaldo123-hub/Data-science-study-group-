@@ -49,3 +49,37 @@ button,.ic{display:inline-flex;align-items:center;justify-content:center;gap:8px
 #nav button.on{background:var(--pri);opacity:1}
 :focus-visible{outline:3px solid #f0b429;outline-offset:2px}
 .hint{color:var(--mut);margin:0 0 8px}
+
+.m{touch-action:pan-y;user-select:text;position:relative}
+.m a{color:#027eb5;word-break:break-all}
+@media(prefers-color-scheme:dark){.m a{color:#53bdeb}}
+.m.hl{animation:hl 1.2s}
+@keyframes hl{0%,60%{background:#ffe9a8}}
+.q{border-left:4px solid var(--pri);background:rgba(0,0,0,.07);border-radius:6px;padding:4px 8px;margin:2px 0 4px;font-size:.85rem;cursor:pointer}
+.q b{color:var(--pri)}
+.q span{display:block;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rbar{display:flex;gap:8px;align-items:center;padding:8px 12px 0;background:var(--chat)}
+#rbar .grow{border-left:4px solid var(--pri);background:var(--in);border-radius:8px;padding:6px 10px;min-width:0}
+#rbar b{display:block;font-size:.78rem;color:var(--pri)}
+#rbar span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mut)}
+#rbar .ic{padding:8px;border-radius:50%;background:var(--card);color:var(--ink)}
+#ghead{cursor:pointer}
+#ginfo{position:fixed;inset:0;z-index:8;background:var(--bg);overflow:auto}
+#ginfo .pad{padding-bottom:40px}
+.mem{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.mem .av{width:40px;height:40px;color:#fff;font-weight:700}
+.mem .grow small{display:block;color:var(--mut)}
+.mem .ic{padding:8px;border-radius:50%;background:transparent;color:var(--pri);border:1px solid var(--line)}
+.tag{font-size:.7rem;background:var(--pri);color:#fff;border-radius:6px;padding:1px 6px;margin-left:6px;font-weight:600}
+
+#dm{position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;background:var(--chat)}
+#dmmsgs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:6px}
+#dmsend{display:flex;gap:8px;padding:8px 12px calc(86px + env(safe-area-inset-bottom))}
+#dmsend input{margin:0;border-radius:999px;border:0}
+#dmsend button{width:46px;height:46px;padding:0;border-radius:50%;flex:none}
+.seen{cursor:pointer}
+[data-dm].new,#nav button.new,#ghead.new{position:relative}
+[data-dm].new::after,#nav button.new::after,#ghead.new b::after{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#f0b429}
+[data-dm].new::after,#nav button.new::after{position:absolute;top:2px;right:2px}
+#ghead.new b::after{margin-left:6px}
+#newpw{position:fixed;inset:0;z-index:8;background:var(--bg);overflow:auto}

@@ -1,6 +1,6 @@
-// Logins for imported people: WhatsApp number as username, simple starting password (DEFAULT_PASS) that they can change anytime in Settings.
+// Logins for imported people: WhatsApp number as username, automatic first password.
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {getAuth, setPersistence, inMemoryPersistence, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {getAuth, setPersistence, inMemoryPersistence, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updatePassword} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, writeBatch} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {firebaseConfig} from './firebase-config.js';
 
@@ -11,32 +11,28 @@ const key = p => String(p || '').replace(/\D/g, '').slice(-9);
 export const loginName = v => v.includes('@') || key(v).length < 9 ? v : key(v) + DOMAIN;
 
 let ctx;
-// Firebase refuses passwords shorter than 6 characters, so the simple password is 123456 (not 12345).
-export const DEFAULT_PASS = '123456';
+const newPass = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), n => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
 
-// ---- Settings > Change password (anytime, no forced change) ----
-export function setupPassword(c) {
+// ---- first login: ask for a new password ----
+export function askNewPassword(c, profile) {
   ctx = c;
-  const u = c.auth.currentUser;
-  $('pwbox').hidden = !(u && u.providerData.some(p => p.providerId === 'password'));   // Google sign-in has no password here
+  $('newpw').hidden = !profile?.mustChange;
 }
 $('pwform').onsubmit = async e => {
   e.preventDefault();
-  const {db, auth, say} = ctx, u = auth.currentUser, p = $('pw1').value;
-  if (p.length < 6) return say('Use 6 or more characters.', 1);
-  if (p !== $('pw2').value) return say('The two new passwords do not match.', 1);
+  const {db, auth, say} = ctx, p = $('pw1').value;
+  if (p !== $('pw2').value) return say('The two passwords do not match.', 1);
   try {
-    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, $('pw0').value));
+    const u = auth.currentUser;
     await updatePassword(u, p);
-    $('pwform').reset(); say('Password changed.');
-    try { await updateDoc(doc(db, 'users', u.uid), {mustChange: false}); } catch (x) {}
-    // the admin list of starting passwords only shows people who have not changed theirs
-    if (u.email.endsWith(DOMAIN)) { try { await deleteDoc(doc(db, 'logins', u.email.split('@')[0])); } catch (x) {} }
+    await updateDoc(doc(db, 'users', u.uid), {mustChange: false});
+    await deleteDoc(doc(db, 'logins', u.email.split('@')[0]));
+    $('newpw').hidden = true; $('pwform').reset(); say('Password changed.');
   } catch (err) {
-    const bad = ['auth/wrong-password', 'auth/invalid-credential', 'auth/invalid-login-credentials'];
-    say(bad.includes(err.code) ? 'Your current password is not right.' : err.code === 'auth/weak-password' ? 'Use 6 or more characters.' : err.message, 1);
+    say(err.code === 'auth/requires-recent-login' ? 'Please sign out, sign in again, then change it.' : err.message, 1);
   }
 };
+$('pwout').onclick = () => { $('newpw').hidden = true; signOut(ctx.auth); };
 
 // ---- admin: create the accounts (a second app instance keeps the admin signed in) ----
 let maker;
@@ -52,14 +48,11 @@ export async function createLogins(c) {
     say(`Creating logins ${made + failed + 1} of ${todo.length}...`);
     try {
       const saved = await getDoc(doc(db, 'logins', k));
-      let password = DEFAULT_PASS, cred;
-      try { cred = await createUserWithEmailAndPassword(maker, email, DEFAULT_PASS); }
-      catch (e) {   // account exists from an earlier run: sign in with the password saved then
-        if (e.code !== 'auth/email-already-in-use') throw e;
-        password = saved.exists() ? saved.data().password : DEFAULT_PASS;
-        cred = await signInWithEmailAndPassword(maker, email, password);
-      }
-      await setDoc(doc(db, 'logins', k), {name: old.name, phone: old.phone, password});
+      const password = saved.exists() ? saved.data().password : newPass();
+      await setDoc(doc(db, 'logins', k), {name: old.name, phone: old.phone, password});   // saved first, so it is never lost
+      let cred;
+      try { cred = await createUserWithEmailAndPassword(maker, email, password); }
+      catch (e) { if (e.code !== 'auth/email-already-in-use') throw e; cred = await signInWithEmailAndPassword(maker, email, password); }
       const uid = cred.user.uid, {id, imported, ...data} = old, b = writeBatch(db);
       if (old.groupId) {
         const ref = doc(db, 'groups', old.groupId), g = (await getDoc(ref)).data();
@@ -69,7 +62,7 @@ export async function createLogins(c) {
           leaderUid: g.leaderUid === id ? uid : g.leaderUid
         });
       }
-      b.set(doc(db, 'users', uid), {...data, email, imported: false, mustChange: false});
+      b.set(doc(db, 'users', uid), {...data, email, imported: false, mustChange: true});
       b.delete(doc(db, 'users', id));
       await b.commit();
       made++;
@@ -81,13 +74,13 @@ export async function createLogins(c) {
   say(stopped ? `Made ${made}. Firebase paused new accounts. Try again in an hour for the rest.` : `Made ${made} logins, ${failed} failed.`, failed > 0);
 }
 
-// ---- admin: list of starting passwords, with a ready WhatsApp message ----
+// ---- admin: list of first passwords, with a ready WhatsApp message ----
 export async function paintLogins({db, esc}) {
   const list = (await getDocs(collection(db, 'logins'))).docs.map(d => d.data());
   const site = location.origin + location.pathname;
-  $('llist').innerHTML = `<p class="hint">${list.length} people still use their starting password.</p>` + list.map(l => {
+  $('llist').innerHTML = `<p class="hint">${list.length} people have not changed their first password.</p>` + list.map(l => {
     let n = String(l.phone).replace(/\D/g, ''); if (n.startsWith('0')) n = '233' + n.slice(1);
-    const msg = `Hi ${l.name}, your study group login:\n${site}\nNumber: ${l.phone}\nPassword: ${l.password}\nYou can change the password anytime in Settings.`;
+    const msg = `Hi ${l.name}, your study group login:\n${site}\nNumber: ${l.phone}\nPassword: ${l.password}\nYou will be asked to change it.`;
     return `<div class="card"><b>${esc(l.name)}</b><br>${esc(l.phone)}<br>Password: <code>${esc(l.password)}</code><br><a href="https://wa.me/${n}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send on WhatsApp</a></div>`;
   }).join('');
 }

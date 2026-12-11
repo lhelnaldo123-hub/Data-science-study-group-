@@ -2,52 +2,77 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Study Groups</title>
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#075e54">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 </head>
 <body>
-<header><h1>Study Groups</h1><button id="out" class="alt" hidden>Sign out</button></header>
-<main>
 <p id="msg" role="status"></p>
 
-<section id="auth" hidden>
-  <h2>Join a study group</h2>
+<section id="auth" class="pad" hidden>
+  <div class="logo"><i data-lucide="users"></i></div>
+  <h1>Study Groups</h1>
   <p>Create an account, tell us when you are free, and we place you in a group with the same schedule.</p>
   <label>Email<input id="email" type="email" autocomplete="email"></label>
   <label>Password (6 or more characters)<input id="pass" type="password" autocomplete="current-password"></label>
   <div class="row"><button id="signin">Sign in</button><button id="signup" class="alt">Create account</button></div>
 </section>
 
-<div id="app" hidden>
-  <div id="group"></div>
+<div id="shell" hidden>
+  <section id="tab-group" class="tab">
+    <header id="gbar" class="bar" hidden>
+      <div class="av"><i data-lucide="users"></i></div>
+      <div class="grow"><b id="gname"></b><small id="gsub"></small><small id="slot"></small></div>
+      <button id="linkbtn" class="ic" aria-label="Edit meeting link" hidden><i data-lucide="link"></i></button>
+      <a id="join" class="ic" aria-label="Join meeting" target="_blank" rel="noopener" hidden><i data-lucide="video"></i></a>
+    </header>
+    <div id="linkrow" class="row pad2" hidden><input id="link" placeholder="Paste Meet or Zoom link"><button id="savelink">Save</button></div>
+    <div id="empty" class="pad grow"></div>
+    <div id="msgs" hidden></div>
+    <form id="send" hidden><input id="text" placeholder="Message" autocomplete="off"><button aria-label="Send"><i data-lucide="send"></i></button></form>
+  </section>
 
-  <form id="prof">
-    <h2>Your preferences</h2>
-    <label>Full name<input id="name" required></label>
-    <label>WhatsApp number<input id="phone" type="tel" required></label>
-    <label>Your level
-      <select id="level"><option>Beginner</option><option>Some experience</option><option>Comfortable</option></select>
-    </label>
-    <fieldset id="days"><legend>Days you are free</legend></fieldset>
-    <fieldset id="times"><legend>Times you are free</legend></fieldset>
-    <label>Would you lead a session sometimes?
-      <select id="lead"><option>Yes</option><option selected>Maybe</option><option>No</option></select>
-    </label>
-    <button type="submit">Save preferences</button>
-  </form>
+  <section id="tab-prof" class="tab pad" hidden>
+    <form id="prof">
+      <h2>Your preferences</h2>
+      <label>Full name<input id="name" required></label>
+      <label>WhatsApp number<input id="phone" type="tel" required></label>
+      <label>Your level
+        <select id="level"><option>Beginner</option><option>Some experience</option><option>Comfortable</option></select>
+      </label>
+      <fieldset id="days"><legend>Days you are free</legend></fieldset>
+      <fieldset id="times"><legend>Times you are free</legend></fieldset>
+      <label>Would you lead a session sometimes?
+        <select id="lead"><option>Yes</option><option selected>Maybe</option><option>No</option></select>
+      </label>
+      <button type="submit">Save preferences</button>
+    </form>
+    <button id="out" class="alt wide"><i data-lucide="log-out"></i>Sign out</button>
+  </section>
 
-  <section id="admin" hidden>
+  <section id="tab-admin" class="tab pad" hidden>
     <h2>Admin</h2>
     <p id="stats"></p>
-    <button id="form">Form groups now</button>
+    <button id="form" class="wide"><i data-lucide="wand-sparkles"></i>Form groups now</button>
+    <div id="addadm" hidden>
+      <h3>Admins</h3>
+      <div class="row"><input id="newadm" type="email" placeholder="Email of new admin"><button id="addbtn">Add</button></div>
+      <div id="alist"></div>
+    </div>
+    <h3>Groups</h3>
     <div id="glist"></div>
   </section>
+
+  <nav id="nav">
+    <button data-tab="group" class="on" aria-label="Group"><i data-lucide="message-circle"></i></button>
+    <button data-tab="prof" aria-label="Profile"><i data-lucide="user"></i></button>
+    <button data-tab="admin" aria-label="Admin" hidden><i data-lucide="shield"></i></button>
+  </nav>
 </div>
-</main>
 <script type="module" src="app.js"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
 </body>

@@ -104,7 +104,7 @@ export function paintDots() {
 function openDm(uid) {
   const who = members.find(m => m.uid === uid); if (!who) return;
   closeDm(); other = uid;
-  $('dmname').textContent = who.name; $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
+  $('dmname').textContent = who.name; $('dmsub').textContent = (who.phone ? who.phone + ' · ' : '') + 'tap for options'; $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
   dmSub = onSnapshot(query(collection(db, 'dms', pid(uid), 'messages'), orderBy('createdAt'), limitToLast(100)), s => {
     $('dmmsgs').innerHTML = s.docs.map(d => {
       const m = d.data({serverTimestamps: 'estimate'}), mine = m.uid === me.uid;

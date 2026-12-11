@@ -3,7 +3,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-import {startChat, stopChat, groupMessages, markRead, paintDots, picHtml, audHtml} from './chat.js';
+import {startChat, stopChat, groupMessages, markRead, paintDots, picHtml, audHtml, docHtml} from './chat.js';
 
 import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
@@ -114,11 +114,11 @@ const msgHtml = (id, m) => {
   const mine = m.uid === me.uid, d = m.createdAt && m.createdAt.toDate();
   const q = m.replyTo ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
   const f = m.fwd ? '<div class="fwd"><i data-lucide="forward"></i>Forwarded</div>' : '';
-  return `<div class="m ${mine ? 'me' : ''}" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${picHtml(m)}${audHtml(m)}${m.text ? `<p>${link(m.text)}</p>` : ''}<small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
+  return `<div class="m ${mine ? 'me' : ''}" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${link(m.text)}</p>` : ''}<small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
 };
 function startReply(id) {
   const m = M[id]; if (!m) return;
-  R = {mid: id, name: m.name, text: String(m.text || (m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : '')).slice(0, 120)};
+  R = {mid: id, name: m.name, text: String(m.text || (m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : '')).slice(0, 120)};
   $('rname').textContent = m.uid === me.uid ? 'You' : m.name; $('rtext').textContent = R.text;
   $('rbar').hidden = false; $('text').focus();
 }

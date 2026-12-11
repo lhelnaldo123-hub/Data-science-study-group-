@@ -41,7 +41,16 @@
   <label>Password (6 or more characters)<input id="pass" type="password" autocomplete="current-password"></label>
   <div class="row"><button id="signin">Sign in</button><button id="signup" class="alt">Create account</button></div>
   <button id="google" class="alt wide"><i data-lucide="log-in"></i>Continue with Google</button>
-  <p class="hint">Added from the Google Form? Sign in with your WhatsApp number and the password 123456, then change it in Settings.</p>
+</section>
+
+<section id="newpw" hidden>
+  <form id="pwform" class="pad">
+    <h2>Choose a new password</h2>
+    <label>New password (6 or more characters)<input id="pw1" type="password" minlength="6" required autocomplete="new-password"></label>
+    <label>Type it again<input id="pw2" type="password" minlength="6" required autocomplete="new-password"></label>
+    <button class="wide">Save password</button>
+    <button type="button" id="pwout" class="alt wide">Sign out</button>
+  </form>
 </section>
 
 <div id="shell" hidden>
@@ -122,15 +131,6 @@
     </form>
     <h3>Theme</h3>
     <label><select id="theme"><option value="auto">Match my phone</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-    <div id="pwbox">
-      <h3>Change password</h3>
-      <form id="pwform">
-        <label>Current password<input id="pw0" type="password" required autocomplete="current-password"></label>
-        <label>New password (6 or more characters)<input id="pw1" type="password" minlength="6" required autocomplete="new-password"></label>
-        <label>Type it again<input id="pw2" type="password" minlength="6" required autocomplete="new-password"></label>
-        <button class="alt wide">Change password</button>
-      </form>
-    </div>
     <button id="out" class="alt wide"><i data-lucide="log-out"></i>Sign out</button>
   </section>
 

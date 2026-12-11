@@ -3,7 +3,9 @@ import * as CFG from './firebase-config.js';
 import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const $ = id => document.getElementById(id);
-let db, me, gid, members = [], say, esc, self = {name: '', phone: ''};
+// esc has a safe default so this file can load before startChat() hands in the app's own version
+const escDef = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+let db, me, gid, members = [], say, esc = escDef, self = {name: '', phone: ''};
 let people = {};                        // uid -> {name, phone} from the group's people list (always the newest number)
 let extra = {};                         // people outside my group (saved contacts and private chats): uid -> {name, phone}
 let onList = () => {};

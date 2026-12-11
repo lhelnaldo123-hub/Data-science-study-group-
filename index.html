@@ -8,6 +8,26 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script>
+// If something breaks, show the reason on screen instead of a blank page (tap the red box to hide it).
+(function () {
+  var n = 0;
+  function show(t) {
+    if (n++ > 2) return;
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99;background:#b00020;color:#fff;padding:10px 12px;border-radius:10px;font:13px/1.4 system-ui;word-break:break-word';
+    d.textContent = 'Problem: ' + t; d.onclick = function () { d.remove(); };
+    (document.body || document.documentElement).appendChild(d);
+  }
+  window.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t !== window && t.tagName !== 'SCRIPT') return;
+    var f = String(e.filename || (t && t.src) || '').split('/').pop();
+    show((e.message || 'a file did not load') + (f ? ' [' + f + (e.lineno ? ':' + e.lineno : '') + ']' : ''));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) { show(String((e.reason && e.reason.message) || e.reason)); });
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 </head>
 <body>
@@ -275,6 +295,6 @@
 <div id="viewer" class="ov" hidden><img id="vimg" alt="Photo"></div>
 <script type="module" src="nav.js"></script>
 <script type="module" src="app.js"></script>
-<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
+<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(function(){})</script>
 </body>
 </html>

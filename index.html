@@ -21,22 +21,14 @@
   <label>Password (6 or more characters)<input id="pass" type="password" autocomplete="current-password"></label>
   <div class="row"><button id="signin">Sign in</button><button id="signup" class="alt">Create account</button></div>
   <button id="google" class="alt wide"><i data-lucide="log-in"></i>Continue with Google</button>
-</section>
-
-<section id="newpw" hidden>
-  <form id="pwform" class="pad">
-    <h2>Choose a new password</h2>
-    <label>New password (6 or more characters)<input id="pw1" type="password" minlength="6" required autocomplete="new-password"></label>
-    <label>Type it again<input id="pw2" type="password" minlength="6" required autocomplete="new-password"></label>
-    <button class="wide">Save password</button>
-    <button type="button" id="pwout" class="alt wide">Sign out</button>
-  </form>
+  <p class="hint">Added from the Google Form? Sign in with your WhatsApp number and the password 123456, then change it in Settings.</p>
 </section>
 
 <div id="shell" hidden>
   <section id="tab-chats" class="tab" hidden>
-    <header class="bar"><b class="grow ctitle">Chats</b></header>
+    <header class="bar"><b class="grow ctitle">Chats</b><button id="starbtn" class="ic" aria-label="Starred messages"><i data-lucide="star"></i></button></header>
     <div id="csearch"><input id="cq" type="search" placeholder="Search chats and contacts" autocomplete="off"></div>
+    <div id="stbar" hidden></div>
     <div id="clist"></div>
     <button type="button" id="cadd" aria-label="Add contact"><i data-lucide="plus"></i></button>
   </section>
@@ -54,13 +46,18 @@
     <div id="empty" class="pad grow"></div>
     <div id="msgs" hidden></div>
     <button type="button" id="down" aria-label="Scroll to latest message" hidden><i data-lucide="arrow-down"></i><span class="n" id="dn" hidden></span></button>
+    <div id="ment" hidden></div>
     <div id="rbar" hidden><div class="grow"><b id="rname"></b><span id="rtext"></span></div><button type="button" id="rx" class="ic" aria-label="Cancel reply"><i data-lucide="x"></i></button></div>
-    <form id="send" hidden><button type="button" id="attach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="text" placeholder="Message" autocomplete="off"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
+    <form id="send" hidden><button type="button" id="emo" class="att" aria-label="Emoji"><i data-lucide="smile"></i></button><button type="button" id="attach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="text" placeholder="Message" autocomplete="off"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
   <section id="ginfo" hidden>
     <header class="bar"><button id="gback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow"><b id="iname"></b><small id="islot"></small></div></header>
     <div class="pad">
+      <h3>Description</h3>
+      <p id="gdesc" class="hint"></p>
+      <button id="descbtn" class="alt wide" hidden><i data-lucide="pencil"></i>Edit description</button>
+      <div id="descrow" hidden><textarea id="desc" maxlength="500" rows="4" placeholder="What is this group about? Meeting rules, goals, topics..."></textarea><button id="savedesc" class="wide">Save description</button></div>
       <h3>Video meeting</h3>
       <a id="video" class="ic wide" target="_blank" rel="noopener"><i data-lucide="video"></i>Start or join Jitsi video call</a>
       <p class="hint">The first person to open it may be asked to sign in with Google, GitHub or Facebook. Everyone else just joins.</p>
@@ -75,7 +72,7 @@
   <section id="dm" hidden>
     <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow" id="dmhead" role="button" tabindex="0"><b id="dmname"></b><small id="dmsub">Private chat · tap for options</small></div></header>
     <div id="dmmsgs"></div>
-    <form id="dmsend"><button type="button" id="dmattach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
+    <form id="dmsend"><button type="button" id="dmemo" class="att" aria-label="Emoji"><i data-lucide="smile"></i></button><button type="button" id="dmattach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
   <section id="tab-prof" class="tab pad" hidden>
@@ -103,6 +100,15 @@
     </form>
     <h3>Theme</h3>
     <label><select id="theme"><option value="auto">Match my phone</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <div id="pwbox">
+      <h3>Change password</h3>
+      <form id="pwform">
+        <label>Current password<input id="pw0" type="password" required autocomplete="current-password"></label>
+        <label>New password (6 or more characters)<input id="pw1" type="password" minlength="6" required autocomplete="new-password"></label>
+        <label>Type it again<input id="pw2" type="password" minlength="6" required autocomplete="new-password"></label>
+        <button class="alt wide">Change password</button>
+      </form>
+    </div>
     <button id="out" class="alt wide"><i data-lucide="log-out"></i>Sign out</button>
   </section>
 
@@ -133,18 +139,52 @@
       <button data-tab="prof" aria-label="Settings"><i data-lucide="settings"></i><span>Settings</span></button>
       <button data-tab="admin" aria-label="Admin" hidden><i data-lucide="shield"></i><span>Admin</span></button>
     </nav>
-    <button type="button" id="fabbtn" aria-label="Menu" aria-expanded="false"><i data-lucide="layout-grid"></i></button>
+    <button type="button" id="fabbtn" aria-label="Menu" aria-expanded="false"><span class="at" aria-hidden="true"></span></button>
   </div>
 </div>
 <header id="selbar" class="bar" hidden>
   <button id="selx" class="ic" aria-label="Cancel selection"><i data-lucide="x"></i></button>
   <b id="selcount" class="grow">0</b>
   <button id="selpin" class="ic" aria-label="Pin message" hidden><i data-lucide="pin"></i></button>
+  <button id="selinfo" class="ic" aria-label="Message info" hidden><i data-lucide="info"></i></button>
+  <button id="selstar" class="ic" aria-label="Star message"><i data-lucide="star"></i></button>
+  <button id="selreact" class="ic" aria-label="React"><i data-lucide="smile-plus"></i></button>
+  <button id="seledit" class="ic" aria-label="Edit message" hidden><i data-lucide="pencil"></i></button>
   <button id="selreply" class="ic" aria-label="Reply"><i data-lucide="reply"></i></button>
   <button id="selcopy" class="ic" aria-label="Copy"><i data-lucide="copy"></i></button>
   <button id="selfwd" class="ic" aria-label="Forward"><i data-lucide="forward"></i></button>
   <button id="seldel" class="ic" aria-label="Delete"><i data-lucide="trash-2"></i></button>
 </header>
+
+<section id="starview" hidden>
+  <header class="bar"><button id="starback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><b class="grow">Starred messages</b></header>
+  <div id="starlist" class="pad"></div>
+</section>
+
+<div id="rowsheet" class="ov" hidden><div class="sheet">
+  <h3 id="rowname"></h3>
+  <button id="rowarch" class="opt"><i data-lucide="archive"></i><span>Archive chat</span></button>
+  <button id="rowno" class="opt"><i data-lucide="x"></i>Cancel</button>
+</div></div>
+
+<div id="sview" hidden>
+  <div id="svbars"></div>
+  <header id="svhead"><b id="svname" class="grow"></b><small id="svtime"></small><button type="button" id="svdel" class="ic" aria-label="Delete status" hidden><i data-lucide="trash-2"></i></button><button type="button" id="svx" class="ic" aria-label="Close"><i data-lucide="x"></i></button></header>
+  <div id="svbody"></div>
+</div>
+
+<div id="scomp" class="ov" hidden><div class="sheet">
+  <h3>New status</h3>
+  <div id="scprev"><img id="scimg" alt="" hidden><textarea id="sctext" maxlength="300" rows="3" placeholder="What is on your mind?"></textarea></div>
+  <div id="sccolors"></div>
+  <div class="row"><button type="button" id="scphoto" class="alt"><i data-lucide="image"></i>Photo</button><button type="button" id="scpost" class="grow">Post</button></div>
+  <p class="hint">Your group can see it for 24 hours.</p>
+</div></div>
+<input type="file" id="scfile" accept="image/*" hidden>
+
+<div id="isheet" class="ov" hidden><div class="sheet"><h3>Message info</h3><div id="ibody"></div></div></div>
+
+<div id="qr" hidden><button type="button" data-e="👍" aria-label="Thumbs up">👍</button><button type="button" data-e="❤️" aria-label="Love">❤️</button><button type="button" data-e="more" aria-label="More reactions"><i data-lucide="plus"></i></button></div>
 
 <div id="csheet" class="ov" hidden><div class="sheet">
   <h3>New contact</h3>
@@ -191,6 +231,26 @@
   <input id="pvcap" placeholder="Add a caption" autocomplete="off" maxlength="1000">
   <div class="row"><button type="button" id="pvno" class="alt grow">Cancel</button><button type="button" id="pvsend" class="grow"><i data-lucide="send"></i>Send</button></div>
 </div></div>
+
+<div id="rsheet" class="ov" hidden><div class="sheet"><div id="rrow"></div></div></div>
+
+<div id="esheet" class="ov" hidden><div class="sheet">
+  <h3>Edit message</h3>
+  <input id="etext" maxlength="1000" autocomplete="off">
+  <div class="row"><button type="button" id="ecancel" class="alt grow">Cancel</button><button type="button" id="esave" class="grow">Save</button></div>
+</div></div>
+
+<div id="epick" class="ov" hidden><div class="sheet">
+  <div id="etabs"><button type="button" data-t="emoji" class="on">Emoji</button><button type="button" data-t="stk">Stickers</button><button type="button" data-t="gif">GIF</button></div>
+  <div id="egrid"></div>
+  <div id="sgrid" hidden></div>
+  <div id="ggrid" hidden>
+    <div class="row"><input id="gq" type="search" placeholder="Search GIFs" autocomplete="off"><button type="button" id="gfile" class="alt"><i data-lucide="image"></i>From phone</button></div>
+    <p id="gnote" class="hint"></p>
+    <div id="gres"></div>
+  </div>
+</div></div>
+<input type="file" id="fgif" accept="image/gif" hidden>
 
 <div id="viewer" class="ov" hidden><img id="vimg" alt="Photo"></div>
 <script type="module" src="nav.js"></script>

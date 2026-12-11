@@ -5,7 +5,7 @@ import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collect
 
 import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField} from './chat.js';
 
-import {loginName, setupPassword, createLogins, paintLogins} from './logins.js';
+import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
 import {initList, stopList, paintList} from './chatlist.js';
 
@@ -54,13 +54,13 @@ onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
   stopChat(); stopList(); stopStatus(); lastPhone = undefined;
-  if (!u) return;
+  if (!u) { $('newpw').hidden = true; return; }
   const em = u.email.toLowerCase();
   isAdmin = em === SUPER || (await getDoc(doc(db, 'admins', em))).exists();
   document.querySelector('[data-tab=admin]').hidden = !isAdmin;
   $('addadm').hidden = em !== SUPER;
   await loadProfile();
-  setupPassword({db, auth, say});
+  askNewPassword({db, auth, say}, profile);
   initList({db, me, say, esc, go, getProfile: () => profile});
   go(profile && (profile.groupId || hasPrefs(profile)) ? 'chats' : 'prof');
   if (isAdmin) loadAdmin();

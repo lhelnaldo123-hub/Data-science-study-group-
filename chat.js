@@ -13,13 +13,20 @@ const who = uid => {
   const m = members.find(x => x.uid === uid) || extra[uid], p = people[uid];
   return m && p && p.phone ? {...m, phone: p.phone} : m;
 };
-export function listData() { return {chats, last, reads, gid, me}; }
+export function listData() {
+  const now = Date.now(), live = {};
+  Object.entries(last).forEach(([k, m]) => { if (!(m && m.exp && +m.exp <= now)) live[k] = m; });   // messages that disappeared are left out
+  return {chats, last: live, reads, gid, me};
+}
 let subs = [], dmSub = null, other = null;
 let reads = {}, chats = {}, last = {}, marked = 0;
 let pins = [], pinAt = 0, found = [], fi = -1, newCount = 0;
 let stars = new Map(), typingG = {}, tAt = {g: 0, d: 0}, tTimer = 0;   // starred messages, who is typing in the group
 let rec = null;                        // the voice note being recorded
 let sel = new Set(), selBox = null;   // selected message ids, and the chat box they are in
+let gDis = 0, gLead = null, isAdm = false;   // group disappearing time, the group leader, am I an admin
+let DR = null, dmData = {};           // the private message I am replying to, and the private messages shown
+const swept = new Set();              // expired messages already deleted from the database
 
 const ms = t => t ? t.toMillis() : 0;
 const pid = uid => [me.uid, uid].sort().join('_');
@@ -97,12 +104,12 @@ const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWit
 export function stopChat() {
   subs.forEach(f => f()); subs = []; closeDm(); cancelRec();
   stars = new Map(); typingG = {}; clearTimeout(tTimer);
-  reads = {}; chats = {}; last = {}; marked = 0; pins = []; pinAt = 0; newCount = 0; closeSearch(); paintPins(); paintDown();
+  reads = {}; chats = {}; last = {}; marked = 0; pins = []; pinAt = 0; newCount = 0; gDis = 0; gLead = null; closeSearch(); paintPins(); paintDown();
 }
 
 export function startChat(ctx) {
   stopChat();
-  ({db, me, gid, members, say, esc} = ctx);
+  ({db, me, gid, members, say, esc} = ctx); isAdm = !!ctx.isAdmin;
   self = ctx.self || self; people = ctx.people || {};
   if (gid) {
     subs.push(onSnapshot(collection(db, 'groups', gid, 'reads'), s => {
@@ -122,9 +129,10 @@ export function startChat(ctx) {
     typingG = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'}).at]));
     paintTyping();
   }, () => {}));
+  if (gid) subs.push(onSnapshot(doc(db, 'groups', gid), s => { const d = s.data() || {}; gDis = +d.disap || 0; gLead = d.leaderUid || null; paintDis(); }, () => {}));
   subs.push(onSnapshot(query(collection(db, 'dms'), where('members', 'array-contains', me.uid)), s => {
     chats = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
-    paintDots(); paintDmSeen(); markDm(); paintTyping();
+    paintDots(); paintDmSeen(); markDm(); paintTyping(); paintDmHead();
   }, e => say(e.message, 1)));
 }
 
@@ -139,7 +147,7 @@ function applyHidden(box) {
 
 // ---- group "Seen by" ----
 export function groupMessages(map) {
-  last = map; applyHidden($('msgs')); paintSel(); hydrateLinks($('msgs')); paintStars(); icons(); markRead(); paintSeen(); paintPins(); paintDown(); if (!$('sbar').hidden) runSearch(true); onList();
+  last = map; applyHidden($('msgs')); sweep(); paintSel(); hydrateLinks($('msgs')); paintStars(); icons(); markRead(); paintSeen(); paintPins(); paintDown(); if (!$('sbar').hidden) runSearch(true); onList();
 }
 
 export function markRead() {
@@ -181,21 +189,23 @@ export function openDm(uid, info) {
   if (!who(uid) && info) extra[uid] = info;
   const w = who(uid); if (!w) return;
   closeDm(); other = uid;
-  $('dmname').textContent = w.name; $('dmsub').dataset.base = (w.phone ? w.phone + ' · ' : '') + 'tap for options'; $('dmsub').textContent = $('dmsub').dataset.base; $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
+  $('dmname').textContent = w.name; paintDmHead(); $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
   paintTyping();
   dmSub = onSnapshot(query(collection(db, 'dms', pid(uid), 'messages'), orderBy('createdAt'), limitToLast(100)), s => {
     let prev = 0;
+    dmData = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
     $('dmmsgs').innerHTML = s.docs.map(d => {
       const m = d.data({serverTimestamps: 'estimate'}), mine = m.uid === me.uid, t = ms(m.createdAt), day = dayHtml(prev, t); if (t) prev = t;
       if (m.deleted === true) return day + `<div class="m ${mine ? 'me' : ''} del" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}"><span class="gone">🚫 This message was deleted</span><small>${clock(m.createdAt)}<span class="seen"></span></small></div>`;
-      return day + `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}">${m.fwd ? FWD : ''}${stkHtml(m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${esc(m.text)}</p>` : ''}${lpHtml(m)}${rxHtml(d.id, m)}<small>${m.edited === true ? 'edited · ' : ''}${clock(m.createdAt)}<span class="seen"></span></small></div>`;
+      return day + `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}" data-exp="${+m.exp || ''}">${m.fwd ? FWD : ''}${dq(m)}${stkHtml(m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${esc(m.text)}</p>` : ''}${lpHtml(m)}${rxHtml(d.id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${clock(m.createdAt)}<span class="seen"></span></small></div>`;
     }).join('');
-    applyHidden($('dmmsgs')); paintSel(); hydrateLinks($('dmmsgs')); paintStars(); icons();
+    applyHidden($('dmmsgs')); sweep(); paintSel(); hydrateLinks($('dmmsgs')); paintStars(); icons();
     paintDmSeen(); markDm(); $('dmmsgs').scrollTop = 1e9;
   }, e => say(e.message, 1));
 }
 
-function closeDm() { cancelRec(); clearSel(); if (dmSub) dmSub(); dmSub = null; other = null; $('dm').hidden = true; }
+const dq = m => m.replyTo && m.replyTo.mid ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
+function closeDm() { cancelRec(); clearSel(); DR = null; $('drbar').hidden = true; dmData = {}; if (dmSub) dmSub(); dmSub = null; other = null; $('dm').hidden = true; }
 
 function paintDmSeen() {
   if (!other) return;
@@ -211,21 +221,23 @@ function markDm() {
 // one place that writes a private message, and one for the group
 async function putDm(uid, data) {
   const id = pid(uid), b = writeBatch(db);
-  const lt = String(data.text || (data.stk ? '🙂 Sticker' : data.img ? '📷 Photo' : data.aud ? '🎤 Voice message' : data.doc ? '📄 ' + data.dn : '')).slice(0, 80);
+  const ex = expField(uid), lt = ex.exp ? '⏳ Disappearing message' : String(data.text || (data.stk ? '🙂 Sticker' : data.img ? '📷 Photo' : data.aud ? '🎤 Voice message' : data.doc ? '📄 ' + data.dn : '')).slice(0, 80);
   b.set(doc(db, 'dms', id), {members: id.split('_'), by: me.uid, at: serverTimestamp(), lt, nm: {[me.uid]: self.name || 'Someone'}, ph: {[me.uid]: self.phone || ''}}, {merge: true});
-  b.set(doc(collection(db, 'dms', id, 'messages')), {uid: me.uid, createdAt: serverTimestamp(), ...data});
+  b.set(doc(collection(db, 'dms', id, 'messages')), {uid: me.uid, createdAt: serverTimestamp(), ...ex, ...data});
   await b.commit();
 }
 function putGroup(data) {
   const mine = members.find(m => m.uid === me.uid);
-  return addDoc(collection(db, 'groups', gid, 'messages'), {uid: me.uid, name: mine ? mine.name : 'Me', createdAt: serverTimestamp(), ...data});
+  return addDoc(collection(db, 'groups', gid, 'messages'), {uid: me.uid, name: mine ? mine.name : 'Me', createdAt: serverTimestamp(), ...expField('group'), ...data});
 }
 
 $('dmsend').onsubmit = async e => {
   e.preventDefault();
   const text = $('dmtext').value.trim(); if (!text || !other) return;
   $('dmtext').value = '';
-  try { await putDm(other, {text: text.slice(0, 1000)}); } catch (err) { say(err.message, 1); }
+  const data = {text: text.slice(0, 1000)};
+  if (DR) { data.replyTo = DR; stopDmReply(); }
+  try { await putDm(other, data); } catch (err) { say(err.message, 1); }
 };
 $('dmback').onclick = () => { closeDm(); markRead(); };
 document.addEventListener('click', e => {
@@ -236,7 +248,7 @@ document.addEventListener('visibilitychange', () => { markRead(); markDm(); });
 
 // ---- selecting messages (works in the group chat and in private chats) ----
 const textOf = el => (el.querySelector('p') || {}).textContent || '';
-const label = el => textOf(el) || (el.querySelector('.gone') ? '🚫 Deleted message' : el.querySelector('.stk') ? '🙂 Sticker' : el.querySelector('.vn') ? '🎤 Voice message' : el.querySelector('.doc') ? '📄 ' + el.querySelector('.doc').dataset.name : '📷 Photo');
+const label = el => textOf(el) || (el.querySelector('.gone') ? '🚫 Deleted message' : el.querySelector('.stk') ? '🙂 Sticker' : el.querySelector('.vn') ? '🎤 Voice message' : el.querySelector('.doc') ? '📄 ' + el.querySelector('.doc').dataset.name : el.querySelector('.poll') ? '📊 ' + el.querySelector('.pq').textContent : '📷 Photo');
 const ordered = () => selBox ? [...selBox.querySelectorAll('.m.sel')] : [];
 const path = box => box.id === 'msgs' ? ['groups', gid, 'messages'] : ['dms', pid(other), 'messages'];
 
@@ -251,10 +263,10 @@ function paintSel() {
   document.body.classList.toggle('selecting', sel.size > 0);
   $('selbar').hidden = !sel.size;
   $('selcount').textContent = sel.size;
-  const one = sel.size === 1 && selBox && selBox.id === 'msgs';
+  const one = sel.size === 1 && selBox && selBox.id === 'msgs', any1 = sel.size === 1 && !!selBox;
   const el1 = sel.size === 1 && selBox ? selBox.querySelector(`.m[data-id="${CSS.escape([...sel][0])}"]`) : null;
   const dead = !!(el1 && el1.classList.contains('del'));
-  $('selreply').hidden = !one || dead; $('selpin').hidden = !one || dead;
+  $('selreply').hidden = !any1 || dead; $('selpin').hidden = !one || dead;
   $('selreact').hidden = !el1 || dead; $('qr').hidden = !el1 || dead;
   $('selinfo').hidden = !(el1 && !dead && el1.classList.contains('me'));
   $('selstar').hidden = dead;
@@ -306,7 +318,10 @@ function wire(box) {
 wire($('msgs')); wire($('dmmsgs'));
 
 $('selx').onclick = clearSel;
-$('selreply').onclick = () => { const id = [...sel][0]; clearSel(); document.dispatchEvent(new CustomEvent('msg-reply', {detail: id})); };
+$('selreply').onclick = () => {
+  const id = [...sel][0], isG = !!selBox && selBox.id === 'msgs'; clearSel();
+  if (isG) document.dispatchEvent(new CustomEvent('msg-reply', {detail: id})); else startDmReply(id);
+};
 
 // copy
 async function copyText(t) {
@@ -334,7 +349,7 @@ const itemOf = el => {
 };
 const payOf = x => ({text: x.text.slice(0, 1000), fwd: true, ...(x.stk ? {stk: x.stk} : {}), ...(x.img ? {img: x.img, w: x.w || 4, h: x.h || 3} : {}), ...(x.aud ? {aud: x.aud, dur: x.dur || 1} : {}), ...(x.doc ? {doc: x.doc, dn: x.dn, ds: x.ds || 1} : {})});
 $('selfwd').onclick = () => {
-  fwdItems = ordered().map(itemOf).filter(x => x.text || x.img || x.aud || x.doc || x.stk); if (!fwdItems.length) return;
+  fwdItems = ordered().map(itemOf).filter(x => x.text || x.img || x.aud || x.doc || x.stk); if (!fwdItems.length) return say('That message cannot be forwarded.', 1);
   fwdTo.clear();
   const t = gid ? [{id: 'group', name: $('gname').textContent || 'Group chat', sub: 'Group chat'}] : [];
   const seen = new Set();
@@ -377,7 +392,7 @@ $('dlgme').onclick = () => {
 $('dlgall').onclick = async () => {
   const ids = [...sel], p = selBox ? path(selBox) : null; $('dlg').hidden = true; clearSel();
   if (!p) return;
-  const gone = () => ({text: '', deleted: true, img: deleteField(), w: deleteField(), h: deleteField(), aud: deleteField(), dur: deleteField(), doc: deleteField(), dn: deleteField(), ds: deleteField(), stk: deleteField(), rx: deleteField(), replyTo: deleteField(), fwd: deleteField(), edited: deleteField()});
+  const gone = () => ({text: '', deleted: true, img: deleteField(), w: deleteField(), h: deleteField(), aud: deleteField(), dur: deleteField(), doc: deleteField(), dn: deleteField(), ds: deleteField(), stk: deleteField(), rx: deleteField(), replyTo: deleteField(), fwd: deleteField(), edited: deleteField(), poll: deleteField(), votes: deleteField()});
   try { await Promise.all(ids.map(i => updateDoc(doc(db, ...p, i), gone()))); say('Deleted for everyone.'); }
   catch (err) { say(err.message, 1); }
 };
@@ -393,6 +408,7 @@ function openPerson(uid) {
   $('pdm').hidden = String(uid).startsWith('imp_') || other === uid;
   $('pwa').hidden = !ph; $('pwa').href = ph ? waUrl(ph) : '#';
   $('pcall').hidden = !ph; $('pcall').href = ph ? 'tel:' + ph : '#';
+  $('pdis').hidden = other !== uid;
   $('psheet').hidden = false; icons();
 }
 $('pdm').onclick = () => { $('psheet').hidden = true; openDm(pUid); };
@@ -429,7 +445,7 @@ export const shrink = file => new Promise((ok, no) => {
 });
 
 let att = null, attTo = 'group';           // the photo waiting in the preview, and who it is for
-const openAttach = to => { if (to !== 'group' && !to) return; attTo = to; $('asheet').hidden = false; icons(); };
+const openAttach = to => { if (to !== 'group' && !to) return; attTo = to; $('apoll').hidden = to !== 'group'; $('asheet').hidden = false; icons(); };
 $('attach').onclick = () => openAttach('group');
 $('dmattach').onclick = () => openAttach(other);
 $('acam').onclick = () => { $('asheet').hidden = true; $('fcam').click(); };
@@ -616,7 +632,7 @@ $('selpin').onclick = async () => {
 function runSearch(keep) {
   const q = $('sq').value.trim().toLowerCase();
   gbox().querySelectorAll('.m.found').forEach(e => e.classList.remove('found', 'cur'));
-  found = !q ? [] : [...gbox().querySelectorAll('.m')].filter(el => [el.querySelector('p'), el.querySelector('.dn'), el.querySelector('.who')]
+  found = !q ? [] : [...gbox().querySelectorAll('.m')].filter(el => [el.querySelector('p'), el.querySelector('.dn'), el.querySelector('.who'), el.querySelector('.pq')]
     .some(n => n && n.textContent.toLowerCase().includes(q)));
   if (!(keep && fi >= 0 && fi < found.length)) fi = found.length - 1;
   found.forEach(e => e.classList.add('found'));
@@ -888,8 +904,158 @@ $('selinfo').onclick = () => {
     const t = ms(((chats[pid(o)] || {}).seen || {})[o]);
     h += t >= at && at ? infoRows('Seen', [{name: (who(o) || {}).name || 'Them', sub: 'Opened the chat ' + when(t)}]) : '<h3>Not seen yet</h3><p class="hint">Delivered</p>';
   }
+  const pm = isG ? last[id] : null;
+  if (pm && pm.poll) h += infoRows('Votes', Object.entries(pm.votes || {}).filter(([, a]) => Array.isArray(a) && a.length).map(([u, a]) => ({name: u === me.uid ? 'You' : ((who(u) || {}).name || 'Someone'), sub: a.map(i => pm.poll.o[i]).filter(Boolean).join(', ')})));
   const rx = Object.entries(rxCache[id] || {}).filter(([, e]) => e);
   h += infoRows('Reactions', rx.map(([u, e]) => ({name: u === me.uid ? 'You' : ((who(u) || {}).name || 'Someone'), sub: e})));
   $('ibody').innerHTML = h; $('isheet').hidden = false;
 };
 $('isheet').addEventListener('click', e => { if (e.target.id === 'isheet') $('isheet').hidden = true; });
+
+
+// ======================================================================
+// ---- polls (group chat): a question and 2-6 options, tap to vote, see who voted ----
+// ======================================================================
+const OPEN = new Set();   // polls that are showing who voted
+export const pollHtml = (id, m) => {
+  const p = m && m.poll; if (!p || !Array.isArray(p.o)) return '';
+  const v = (m.votes && typeof m.votes === 'object') ? m.votes : {}, mine = Array.isArray(v[me.uid]) ? v[me.uid] : [];
+  const voters = Object.keys(v).filter(u => Array.isArray(v[u]) && v[u].length), total = voters.length;
+  const rows = p.o.map((t, i) => {
+    const n = voters.filter(u => v[u].includes(i)).length, pc = total ? Math.round(n / total * 100) : 0, on = mine.includes(i);
+    return `<button type="button" class="po${on ? ' on' : ''}" data-id="${esc(id)}" data-i="${i}"><span class="pb" style="width:${pc}%"></span><span class="pt">${on ? '✓ ' : ''}${esc(t)}</span><span class="pn">${n}</span></button>`;
+  }).join('');
+  const names = OPEN.has(id) ? '<div class="pv">' + p.o.map((t, i) => {
+    const w = voters.filter(u => v[u].includes(i)).map(u => u === me.uid ? 'You' : ((who(u) || {}).name || 'Someone'));
+    return `<div><b>${esc(t)}</b>: ${w.length ? esc(w.join(', ')) : '-'}</div>`;
+  }).join('') + '</div>' : '';
+  return `<div class="poll" data-id="${esc(id)}"><b class="pq">${esc(p.q)}</b><div class="ph">${p.multi ? 'Select one or more' : 'Select one'}</div>${rows}<div class="pf"><span>${total} ${total === 1 ? 'vote' : 'votes'}</span>${total ? `<button type="button" class="pw" data-id="${esc(id)}">${OPEN.has(id) ? 'Hide' : 'Who voted'}</button>` : ''}</div>${names}</div>`;
+};
+document.addEventListener('click', async e => {
+  const w = e.target.closest('.pw');
+  if (w && !sel.size) {
+    const id = w.dataset.id, m = last[id], el = w.closest('.poll');
+    OPEN.has(id) ? OPEN.delete(id) : OPEN.add(id);
+    if (m && el) el.outerHTML = pollHtml(id, m);
+    return;
+  }
+  const b = e.target.closest('.po'); if (!b || sel.size || !gid) return;
+  const id = b.dataset.id, i = +b.dataset.i, m = last[id]; if (!m || !m.poll) return;
+  const cur = Array.isArray((m.votes || {})[me.uid]) ? m.votes[me.uid] : [];
+  const next = m.poll.multi ? (cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i].sort()) : (cur.includes(i) ? [] : [i]);
+  try { await updateDoc(doc(db, 'groups', gid, 'messages', id), {['votes.' + me.uid]: next.length ? next : deleteField()}); }
+  catch (err) { say(err.message, 1); }
+});
+const optRow = n => `<input maxlength="60" autocomplete="off" placeholder="Option ${n}">`;
+function openPoll() {
+  $('plq').value = ''; $('plopts').innerHTML = optRow(1) + optRow(2); $('plmulti').checked = false;
+  $('pladd').hidden = false; $('plsheet').hidden = false; setTimeout(() => $('plq').focus(), 50);
+}
+$('apoll').onclick = () => { $('asheet').hidden = true; if (attTo === 'group' && gid) openPoll(); };
+$('pladd').onclick = () => {
+  const n = $('plopts').children.length; if (n >= 6) return;
+  $('plopts').insertAdjacentHTML('beforeend', optRow(n + 1));
+  if (n + 1 >= 6) $('pladd').hidden = true;
+  $('plopts').lastElementChild.focus();
+};
+$('plcancel').onclick = () => $('plsheet').hidden = true;
+$('plsend').onclick = async () => {
+  const q = $('plq').value.trim().slice(0, 150);
+  const o = [...new Set([...$('plopts').children].map(i => i.value.trim().slice(0, 60)).filter(Boolean))];
+  if (!q) return say('Type the question.', 1);
+  if (o.length < 2) return say('Add at least two different options.', 1);
+  $('plsheet').hidden = true;
+  try { await putGroup({text: '', poll: {q, o, multi: $('plmulti').checked}}); }
+  catch (err) { say(err.message, 1); }
+};
+$('plsheet').addEventListener('click', e => { if (e.target.id === 'plsheet') $('plsheet').hidden = true; });
+
+// ======================================================================
+// ---- reply in private chats: select a message > reply, or swipe it to the right ----
+// ======================================================================
+const preview = m => String(m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : '')).slice(0, 120);
+function startDmReply(id) {
+  const m = dmData[id]; if (!m || m.deleted === true || !other) return;
+  const name = m.uid === me.uid ? (self.name || 'You') : ((who(m.uid) || {}).name || 'Them');
+  DR = {mid: id, name: String(name).slice(0, 80), text: preview(m)};
+  $('drname').textContent = m.uid === me.uid ? 'You' : name; $('drtext').textContent = DR.text;
+  $('drbar').hidden = false; $('dmtext').focus();
+}
+function stopDmReply() { DR = null; $('drbar').hidden = true; }
+$('drx').onclick = stopDmReply;
+let dsw = null;
+const dbox = $('dmmsgs');
+dbox.addEventListener('touchstart', e => {
+  if (document.body.classList.contains('selecting')) return;
+  const el = e.target.closest('.m'); if (!el || e.target.closest('a')) return;
+  const t = e.touches[0]; dsw = {el, x: t.clientX, y: t.clientY, dx: 0, lock: null};
+}, {passive: true});
+dbox.addEventListener('touchmove', e => {
+  if (!dsw) return; const t = e.touches[0], dx = t.clientX - dsw.x, dy = t.clientY - dsw.y;
+  if (dsw.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) dsw.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+  if (dsw.lock === 'x') { dsw.dx = Math.min(dx, 80); dsw.el.style.transition = 'none'; dsw.el.style.transform = `translateX(${dsw.dx}px)`; }
+}, {passive: true});
+const endDSwipe = () => {
+  if (!dsw) return;
+  dsw.el.style.transition = 'transform .15s'; dsw.el.style.transform = '';
+  if (dsw.lock === 'x' && dsw.dx > 50) { startDmReply(dsw.el.dataset.id); if (navigator.vibrate) navigator.vibrate(15); }
+  dsw = null;
+};
+dbox.addEventListener('touchend', endDSwipe); dbox.addEventListener('touchcancel', endDSwipe);
+dbox.addEventListener('dblclick', e => { if (document.body.classList.contains('selecting')) return; const el = e.target.closest('.m'); if (el) startDmReply(el.dataset.id); });
+dbox.addEventListener('click', e => {
+  const q = e.target.closest('.q'); if (!q || sel.size) return;
+  const el = dbox.querySelector(`.m[data-id="${CSS.escape(q.dataset.to)}"]`);
+  if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1300); }
+});
+
+// ======================================================================
+// ---- disappearing messages: new messages vanish after the time you pick ----
+// Each new message gets an "exp" time. Everyone's phone hides it when the time is up, and the sender's phone then deletes it from the database.
+// Group: the leader or an admin picks the time (group info). Private chat: either person (tap the name at the top).
+// ======================================================================
+const DOPTS = [[0, 'Off'], [36e5, '1 hour'], [864e5, '24 hours'], [6048e5, '7 days'], [7776e6, '90 days']];
+const dLab = v => (DOPTS.find(o => o[0] === v) || DOPTS[0])[1];
+const disapOf = to => to === 'group' ? gDis : +((chats[pid(to)] || {}).disap || 0);
+export const expField = (to = 'group') => { const d = disapOf(to); return d > 0 ? {exp: Date.now() + d} : {}; };
+function paintDis() { $('gdist').textContent = 'Disappearing messages: ' + dLab(gDis); }
+function paintDmHead() {
+  if (!other) return;
+  const w = who(other) || {}, d = disapOf(other), b = (w.phone ? w.phone + ' · ' : '') + (d ? '⏳ ' + dLab(d) + ' · ' : '') + 'tap for options';
+  $('dmsub').dataset.base = b; if (!typingOf(other)) $('dmsub').textContent = b;
+}
+let dTo = null;
+function openDis(to) {
+  dTo = to;
+  const cur = disapOf(to), can = to !== 'group' || gLead === me.uid || isAdm;
+  $('dopts').innerHTML = DOPTS.map(([v, t]) => `<button type="button" class="pick${v === cur ? ' on' : ''}" data-v="${v}"${can ? '' : ' disabled'}><span class="grow"><b>${t}</b></span><span class="tick"><i data-lucide="check"></i></span></button>`).join('');
+  $('dnote').textContent = can ? 'New messages in this chat disappear after the time you pick. Messages already sent stay as they are.' : 'Only the group leader or an admin can change this.';
+  $('dsheet').hidden = false; icons();
+}
+$('gdis').onclick = () => { if (gid) openDis('group'); };
+$('pdis').onclick = () => { $('psheet').hidden = true; if (pUid) openDis(pUid); };
+$('dclose').onclick = () => $('dsheet').hidden = true;
+$('dsheet').addEventListener('click', e => { if (e.target.id === 'dsheet') $('dsheet').hidden = true; });
+$('dopts').onclick = async e => {
+  const b = e.target.closest('.pick'); if (!b || b.disabled || dTo === null) return;
+  const v = +b.dataset.v, to = dTo; $('dsheet').hidden = true;
+  try {
+    if (to === 'group') await updateDoc(doc(db, 'groups', gid), {disap: v});
+    else { const id = pid(to); await setDoc(doc(db, 'dms', id), {members: id.split('_'), disap: v}, {merge: true}); }
+    say(v ? 'Disappearing messages: ' + dLab(v) + '.' : 'Disappearing messages are off.');
+  } catch (err) { say(err.message, 1); }
+};
+// hide messages whose time is up; the sender's phone also deletes them from the database
+function sweep() {
+  const now = Date.now(); let any = false;
+  document.querySelectorAll('#msgs .m[data-exp], #dmmsgs .m[data-exp]').forEach(el => {
+    const t = +el.dataset.exp; if (!t || t > now) return;
+    const id = el.dataset.id, box = el.closest('#msgs, #dmmsgs'), mine = el.classList.contains('me');
+    el.remove(); any = true;
+    if (mine && !swept.has(id) && ((box.id === 'msgs' && gid) || (box.id === 'dmmsgs' && other))) {
+      swept.add(id); deleteDoc(doc(db, ...path(box), id)).catch(() => {});
+    }
+  });
+  if (any) { paintSel(); onList(); }
+}
+setInterval(sweep, 15000);

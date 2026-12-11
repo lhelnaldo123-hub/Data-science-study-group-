@@ -3,7 +3,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-import {startChat, stopChat, groupMessages, markRead, paintDots, picHtml, audHtml, docHtml} from './chat.js';
+import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml} from './chat.js';
 
 import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
@@ -184,9 +184,11 @@ async function showGroup() {
   paintDots();
   unsub = onSnapshot(query(collection(db, 'groups', profile.groupId, 'messages'), orderBy('createdAt'), limitToLast(100)), snap => {
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    const added = box.dataset.ready ? snap.docChanges().filter(c => c.type === 'added' && c.doc.data().uid !== me.uid).length : 0;
     snap.docs.forEach(d => M[d.id] = d.data({serverTimestamps: 'estimate'}));
     box.innerHTML = snap.docs.map(d => msgHtml(d.id, M[d.id])).join('');
     if (stick || !box.dataset.ready) { box.scrollTop = 1e9; box.dataset.ready = 1; }
+    if (!stick && added) bumpUnread(added);
     groupMessages(M);
   }, err => say(err.message, 1));
 }

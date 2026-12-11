@@ -2,7 +2,13 @@
 import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const $ = id => document.getElementById(id);
-let db, me, gid, members = [], say, esc;
+let db, me, gid, members = [], say, esc, self = {name: '', phone: ''};
+let extra = {};                         // people outside my group (saved contacts and private chats): uid -> {name, phone}
+let onList = () => {};
+export const onChange = f => { onList = f; };
+export const setPeople = m => { extra = m || {}; };
+const who = uid => members.find(m => m.uid === uid) || extra[uid];
+export function listData() { return {chats, last, reads, gid, me}; }
 let subs = [], dmSub = null, other = null;
 let reads = {}, chats = {}, last = {}, marked = 0;
 let pins = [], pinAt = 0, found = [], fi = -1, newCount = 0;
@@ -39,14 +45,17 @@ export function stopChat() {
 export function startChat(ctx) {
   stopChat();
   ({db, me, gid, members, say, esc} = ctx);
-  subs.push(onSnapshot(collection(db, 'groups', gid, 'reads'), s => {
-    reads = Object.fromEntries(s.docs.map(d => [d.id, ms(d.data({serverTimestamps: 'estimate'}).at)]));
-    paintSeen();
-  }, e => say(e.message, 1)));
-  subs.push(onSnapshot(collection(db, 'groups', gid, 'pins'), s => {
-    pins = s.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: 'estimate'})})).sort((a, b) => ms(a.at) - ms(b.at));
-    pinAt = pins.length - 1; paintPins(); paintSel();
-  }, e => say(e.message, 1)));
+  self = ctx.self || self;
+  if (gid) {
+    subs.push(onSnapshot(collection(db, 'groups', gid, 'reads'), s => {
+      reads = Object.fromEntries(s.docs.map(d => [d.id, ms(d.data({serverTimestamps: 'estimate'}).at)]));
+      paintSeen(); onList();
+    }, e => say(e.message, 1)));
+    subs.push(onSnapshot(collection(db, 'groups', gid, 'pins'), s => {
+      pins = s.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: 'estimate'})})).sort((a, b) => ms(a.at) - ms(b.at));
+      pinAt = pins.length - 1; paintPins(); paintSel();
+    }, e => say(e.message, 1)));
+  }
   subs.push(onSnapshot(query(collection(db, 'dms'), where('members', 'array-contains', me.uid)), s => {
     chats = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
     paintDots(); paintDmSeen(); markDm();
@@ -64,7 +73,7 @@ function applyHidden(box) {
 
 // ---- group "Seen by" ----
 export function groupMessages(map) {
-  last = map; applyHidden($('msgs')); paintSel(); icons(); markRead(); paintSeen(); paintPins(); paintDown(); if (!$('sbar').hidden) runSearch(true);
+  last = map; applyHidden($('msgs')); paintSel(); icons(); markRead(); paintSeen(); paintPins(); paintDown(); if (!$('sbar').hidden) runSearch(true); onList();
 }
 
 export function markRead() {
@@ -98,13 +107,15 @@ export function paintDots() {
     b.classList.toggle('new', !!u); any = any || u;
   });
   $('ghead').classList.toggle('new', any);
-  document.querySelector('#nav [data-tab=group]').classList.toggle('new', any);
+  document.querySelector('#nav [data-tab=chats]').classList.toggle('new', any);
+  onList();
 }
 
-function openDm(uid) {
-  const who = members.find(m => m.uid === uid); if (!who) return;
+export function openDm(uid, info) {
+  if (!who(uid) && info) extra[uid] = info;
+  const w = who(uid); if (!w) return;
   closeDm(); other = uid;
-  $('dmname').textContent = who.name; $('dmsub').textContent = (who.phone ? who.phone + ' · ' : '') + 'tap for options'; $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
+  $('dmname').textContent = w.name; $('dmsub').textContent = (w.phone ? w.phone + ' · ' : '') + 'tap for options'; $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
   dmSub = onSnapshot(query(collection(db, 'dms', pid(uid), 'messages'), orderBy('createdAt'), limitToLast(100)), s => {
     $('dmmsgs').innerHTML = s.docs.map(d => {
       const m = d.data({serverTimestamps: 'estimate'}), mine = m.uid === me.uid;
@@ -131,8 +142,9 @@ function markDm() {
 // one place that writes a private message, and one for the group
 async function putDm(uid, data) {
   const id = pid(uid), b = writeBatch(db);
-  b.set(doc(db, 'dms', id), {members: id.split('_'), gid, by: me.uid, at: serverTimestamp()}, {merge: true});
-  b.set(doc(collection(db, 'dms', id, 'messages')), {uid: me.uid, gid, createdAt: serverTimestamp(), ...data});
+  const lt = String(data.text || (data.img ? '📷 Photo' : data.aud ? '🎤 Voice message' : data.doc ? '📄 ' + data.dn : '')).slice(0, 80);
+  b.set(doc(db, 'dms', id), {members: id.split('_'), by: me.uid, at: serverTimestamp(), lt, nm: {[me.uid]: self.name || 'Someone'}, ph: {[me.uid]: self.phone || ''}}, {merge: true});
+  b.set(doc(collection(db, 'dms', id, 'messages')), {uid: me.uid, createdAt: serverTimestamp(), ...data});
   await b.commit();
 }
 function putGroup(data) {
@@ -249,8 +261,9 @@ const payOf = x => ({text: x.text.slice(0, 1000), fwd: true, ...(x.img ? {img: x
 $('selfwd').onclick = () => {
   fwdItems = ordered().map(itemOf).filter(x => x.text || x.img || x.aud || x.doc); if (!fwdItems.length) return;
   fwdTo.clear();
-  const t = [{id: 'group', name: $('gname').textContent || 'Group chat', sub: 'Group chat'}];
-  members.forEach(m => { if (m.uid !== me.uid && !String(m.uid).startsWith('imp_')) t.push({id: m.uid, name: m.name, sub: 'Private chat'}); });
+  const t = gid ? [{id: 'group', name: $('gname').textContent || 'Group chat', sub: 'Group chat'}] : [];
+  const seen = new Set();
+  [...members, ...Object.entries(extra).map(([uid, v]) => ({uid, ...v}))].forEach(m => { if (m.uid !== me.uid && !String(m.uid).startsWith('imp_') && !seen.has(m.uid)) { seen.add(m.uid); t.push({id: m.uid, name: m.name, sub: 'Private chat'}); } });
   $('fwdlist').innerHTML = t.map(x => `<button type="button" class="pick" data-to="${esc(x.id)}"><span class="av">${x.id === 'group' ? '<i data-lucide="users"></i>' : esc((x.name || '?').trim().charAt(0).toUpperCase())}</span><span class="grow"><b>${esc(x.name)}</b><small>${x.sub}</small></span><span class="tick"><i data-lucide="check"></i></span></button>`).join('');
   $('fwdgo').disabled = true; $('fwd').hidden = false; icons();
 };
@@ -296,7 +309,7 @@ $('dlgall').onclick = async () => {
 // ---- tap a person's name: message in the app, WhatsApp, or call ----
 let pUid = null;
 function openPerson(uid) {
-  const m = members.find(x => x.uid === uid); if (!m || uid === me.uid) return;
+  const m = who(uid); if (!m || uid === me.uid) return;
   pUid = uid;
   const ph = m.phone || '';
   $('pav').textContent = (m.name || '?').trim().charAt(0).toUpperCase();

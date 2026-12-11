@@ -38,6 +38,12 @@ $('signup').onclick = cred(createUserWithEmailAndPassword);
 $('google').onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { say(e.code.replace('auth/', '').replace(/-/g, ' '), 1); } };
 $('out').onclick = () => signOut(auth);
 
+// ---- theme (Settings): auto follows the phone, or force light/dark ----
+const applyTheme = v => { if (v === 'light' || v === 'dark') document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; };
+try { $('theme').value = localStorage.getItem('sg-theme') || 'auto'; } catch (e) {}
+applyTheme($('theme').value);
+$('theme').onchange = () => { applyTheme($('theme').value); try { localStorage.setItem('sg-theme', $('theme').value); } catch (e) {} };
+
 onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
@@ -53,29 +59,39 @@ onAuthStateChanged(auth, async u => {
   if (isAdmin) loadAdmin();
 });
 
-// ---- preferences ----
+// ---- settings: profile + private preferences ----
+// Once saved, preferences are hidden (only admins read them from users/{uid}).
+let editingPrefs = false;
+const hasPrefs = p => !!(p && p.days && p.days.length && p.times && p.times.length);
+function showPrefs() {
+  const saved = hasPrefs(profile) && !editingPrefs;
+  $('prefs').hidden = saved; $('prefstat').hidden = !saved;
+  $('profsave').textContent = saved ? 'Save profile' : 'Save preferences';
+}
 async function loadProfile() {
   const s = await getDoc(doc(db, 'users', me.uid));
   profile = s.exists() ? s.data() : null;
   const p = profile || {};
   $('name').value = p.name || ''; $('phone').value = p.phone || '';
-  $('level').value = p.level || 'Beginner'; $('lead').value = p.canLead || 'Maybe';
-  setPicked('days', p.days); setPicked('times', p.times);
-  $('ptitle').textContent = p.name ? 'Welcome, ' + p.name : 'Welcome! Tell us when you are free';
+  editingPrefs = false;
+  $('level').value = 'Beginner'; $('lead').value = 'Maybe'; setPicked('days'); setPicked('times');
+  $('ptitle').textContent = hasPrefs(p) ? 'Settings' : 'Welcome! Tell us when you are free';
+  showPrefs();
   await showGroup();
 }
+$('prefedit').onclick = () => { editingPrefs = true; showPrefs(); };
 $('prof').onsubmit = async e => {
   e.preventDefault();
+  const saving = !$('prefs').hidden;
   const days = picked('days'), times = picked('times');
-  if (!days.length || !times.length) return say('Pick at least one day and one time.', 1);
+  if (saving && (!days.length || !times.length)) return say('Pick at least one day and one time.', 1);
+  const data = {name: $('name').value.trim(), phone: $('phone').value.trim(), email: me.email, updatedAt: serverTimestamp()};
+  if (saving) Object.assign(data, {level: $('level').value, canLead: $('lead').value, days, times});
   try {
-    await setDoc(doc(db, 'users', me.uid), {
-      name: $('name').value.trim(), phone: $('phone').value.trim(), level: $('level').value,
-      canLead: $('lead').value, days, times, email: me.email, updatedAt: serverTimestamp()
-    }, {merge: true});
-    say('Preferences saved.');
+    await setDoc(doc(db, 'users', me.uid), data, {merge: true});
+    say(saving ? 'Preferences saved.' : 'Profile saved.');
     await loadProfile();
-    if (!profile.groupId) {
+    if (!profile.groupId && hasPrefs(profile)) {
       await autoJoin(); await loadProfile();
       if (profile.groupId) { say('Welcome! You are in your group.'); go('group'); }
     }
@@ -158,7 +174,7 @@ async function showGroup() {
   stopChat(); delete box.dataset.ready;
   if (!has) {
     $('empty').innerHTML = profile ? `<h2>Welcome, ${esc(profile.name)}</h2><p>Your preferences are saved. Your group chat appears here as soon as groups are formed.</p>`
-      : '<h2>Welcome</h2><p>Open the profile tab (person icon) and save your preferences to get a group.</p>';
+      : '<h2>Welcome</h2><p>Open Settings (floating menu) and save your preferences to get a group.</p>';
     return;
   }
   const g = (await getDoc(doc(db, 'groups', profile.groupId))).data();

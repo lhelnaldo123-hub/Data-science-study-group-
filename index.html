@@ -43,7 +43,7 @@
     <div id="empty" class="pad grow"></div>
     <div id="msgs" hidden></div>
     <div id="rbar" hidden><div class="grow"><b id="rname"></b><span id="rtext"></span></div><button type="button" id="rx" class="ic" aria-label="Cancel reply"><i data-lucide="x"></i></button></div>
-    <form id="send" hidden><input id="text" placeholder="Message" autocomplete="off"><button aria-label="Send"><i data-lucide="send"></i></button></form>
+    <form id="send" hidden><button type="button" id="attach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="text" placeholder="Message" autocomplete="off"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
   <section id="ginfo" hidden>
@@ -63,7 +63,7 @@
   <section id="dm" hidden>
     <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow" id="dmhead" role="button" tabindex="0"><b id="dmname"></b><small>Private chat · tap for options</small></div></header>
     <div id="dmmsgs"></div>
-    <form id="dmsend"><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button aria-label="Send"><i data-lucide="send"></i></button></form>
+    <form id="dmsend"><button type="button" id="dmattach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
   <section id="tab-prof" class="tab pad" hidden>
@@ -139,6 +139,25 @@
   <a id="pwa" class="opt" target="_blank" rel="noopener"><i data-lucide="message-circle"></i>WhatsApp message</a>
   <a id="pcall" class="opt"><i data-lucide="phone"></i>Call</a>
 </div></div>
+
+<input type="file" id="fcam" accept="image/*" capture="environment" hidden>
+<input type="file" id="fgal" accept="image/*" hidden>
+
+<div id="asheet" class="ov" hidden><div class="sheet">
+  <div class="tiles">
+    <button type="button" id="acam" class="tile"><span class="disc c1"><i data-lucide="camera"></i></span>Camera</button>
+    <button type="button" id="agal" class="tile"><span class="disc c2"><i data-lucide="image"></i></span>Gallery</button>
+    <button type="button" id="adoc" class="tile"><span class="disc c3"><i data-lucide="file-text"></i></span>Document</button>
+  </div>
+</div></div>
+
+<div id="pv" class="ov" hidden><div class="sheet">
+  <img id="pvimg" alt="Photo to send">
+  <input id="pvcap" placeholder="Add a caption" autocomplete="off" maxlength="1000">
+  <div class="row"><button type="button" id="pvno" class="alt grow">Cancel</button><button type="button" id="pvsend" class="grow"><i data-lucide="send"></i>Send</button></div>
+</div></div>
+
+<div id="viewer" class="ov" hidden><img id="vimg" alt="Photo"></div>
 <script type="module" src="app.js"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
 </body>

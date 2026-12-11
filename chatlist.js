@@ -1,0 +1,116 @@
+// Chats home screen (like WhatsApp): your group, your private chats and saved contacts, with last message and unread badge.
+// The "+" button saves a contact (name + number) and opens a private chat when they are on the app.
+import {doc, getDoc, setDoc, updateDoc, collection, onSnapshot, serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {onChange, setPeople, listData, openDm} from './chat.js';
+
+const $ = id => document.getElementById(id);
+const key = p => String(p || '').replace(/\D/g, '').slice(-9);
+const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '233' + d.slice(1); return 'https://wa.me/' + d; };
+const ms = t => t && t.toMillis ? t.toMillis() : 0;
+
+let ctx = null, contacts = [], unsub = null;
+
+export function initList(c) {
+  stopList(); ctx = c;
+  unsub = onSnapshot(collection(c.db, 'users', c.me.uid, 'contacts'), s => {
+    contacts = s.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: 'estimate'})}));
+    paintList();
+  }, e => c.say(e.message, 1));
+}
+export function stopList() { if (unsub) unsub(); unsub = null; contacts = []; ctx = null; $('clist').innerHTML = ''; }
+
+const when = t => {
+  const n = ms(t); if (!n) return '';
+  const d = new Date(n), now = new Date(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 864e5);
+  if (diff <= 0) return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString([], {day: 'numeric', month: 'short'});
+};
+const label = m => m.text || (m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + (m.dn || 'Document') : '');
+
+export function paintList() {
+  if (!ctx) return;
+  const {me, esc} = ctx, {chats, last, reads, gid} = listData(), q = $('cq').value.trim().toLowerCase();
+  const rows = [], byUid = {}, extra = {};
+  contacts.forEach(c => { if (c.uid) byUid[c.uid] = c; });
+
+  // private chats
+  Object.entries(chats).forEach(([id, c]) => {
+    const uid = (c.members || []).find(x => x !== me.uid); if (!uid) return;
+    const sv = byUid[uid], name = (sv && sv.name) || (c.nm || {})[uid] || 'Someone', phone = (sv && sv.phone) || (c.ph || {})[uid] || '';
+    extra[uid] = {name, phone};
+    rows.push({open: 'dm:' + uid, name, phone, text: c.lt || '', at: ms(c.at), unread: c.by !== me.uid && ms(c.at) > ms((c.seen || {})[me.uid]) ? 1 : 0});
+  });
+  // saved contacts that are on the app, so other screens can message them too
+  contacts.forEach(c => { if (c.uid && !extra[c.uid]) extra[c.uid] = {name: c.name, phone: c.phone}; });
+  setPeople(extra);
+
+  // the group chat
+  const msgs = Object.values(last).sort((a, b) => ms(a.createdAt) - ms(b.createdAt)), lm = msgs[msgs.length - 1];
+  if (gid) {
+    const mine = (reads || {})[me.uid] || 0;
+    rows.push({open: 'group', group: 1, name: $('gname').textContent || 'Group chat', phone: '',
+      text: lm ? (lm.uid === me.uid ? 'You: ' : (lm.name || '') + ': ') + label(lm) : 'No messages yet',
+      at: lm ? ms(lm.createdAt) : 0, unread: msgs.filter(m => m.uid !== me.uid && ms(m.createdAt) > mine).length});
+  }
+  rows.sort((a, b) => b.at - a.at);
+
+  // contacts with no chat yet
+  const talking = new Set(rows.map(r => r.open));
+  contacts.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '')).forEach(c => {
+    if (c.uid && talking.has('dm:' + c.uid)) return;
+    rows.push({open: 'c:' + c.id, name: c.name, phone: c.phone, text: c.uid ? 'Tap to start a chat' : 'Not on the app yet. Tap to invite', at: 0, unread: 0, quiet: 1});
+  });
+
+  const list = rows.filter(r => !q || (r.name + ' ' + r.phone).toLowerCase().includes(q));
+  $('clist').innerHTML = list.length ? list.map(r => `<button type="button" class="crow${r.unread ? ' new' : ''}" data-open="${esc(r.open)}">
+      <span class="av">${r.group ? '<i data-lucide="users"></i>' : esc((r.name || '?').trim().charAt(0).toUpperCase())}</span>
+      <span class="cmid"><b>${esc(r.name)}</b><small>${esc(r.text)}</small></span>
+      <span class="cside"><time>${when(r.at ? {toMillis: () => r.at} : null)}</time>${r.unread ? `<i class="cbadge">${r.unread > 99 ? '99+' : r.unread}</i>` : ''}</span></button>`).join('')
+    : `<p class="hint cempty">${q ? 'No chats match your search.' : 'No chats yet. Tap + to add a contact and start a private chat.'}</p>`;
+  if (window.lucide) lucide.createIcons();
+}
+onChange(paintList);
+$('cq').addEventListener('input', paintList);
+
+// ---- open a row ----
+$('clist').addEventListener('click', async e => {
+  const b = e.target.closest('.crow'); if (!b || !ctx) return;
+  const [kind, id] = [b.dataset.open.split(':')[0], b.dataset.open.slice(b.dataset.open.indexOf(':') + 1)];
+  if (kind === 'group') return ctx.go('group');
+  if (kind === 'dm') return openDm(id);
+  const c = contacts.find(x => x.id === id); if (!c) return;
+  if (c.uid) return openDm(c.uid, {name: c.name, phone: c.phone});
+  try {   // they may have joined since you saved them
+    const s = await getDoc(doc(ctx.db, 'phones', key(c.phone)));
+    if (s.exists() && s.data().uid !== ctx.me.uid) {
+      await updateDoc(doc(ctx.db, 'users', ctx.me.uid, 'contacts', c.id), {uid: s.data().uid});
+      return openDm(s.data().uid, {name: c.name, phone: c.phone});
+    }
+    ctx.say(c.name + ' is not on the app yet. Opening WhatsApp to invite them.');
+    window.open(waUrl(c.phone) + '?text=' + encodeURIComponent('Hi ' + c.name + ', join our Data Science study group: ' + location.origin + location.pathname), '_blank', 'noopener');
+  } catch (err) { ctx.say(err.message, 1); }
+});
+
+// ---- the "+" button ----
+$('cadd').onclick = () => { $('cform').reset(); $('csheet').hidden = false; setTimeout(() => $('cname').focus(), 50); };
+$('ccancel').onclick = () => $('csheet').hidden = true;
+$('csheet').addEventListener('click', e => { if (e.target.id === 'csheet') $('csheet').hidden = true; });
+$('cform').onsubmit = async e => {
+  e.preventDefault(); if (!ctx) return;
+  const {db, me, say, getProfile} = ctx, name = $('cname').value.trim().slice(0, 60), phone = $('cphone').value.trim().slice(0, 25), k = key(phone);
+  if (!name) return say('Type their name.', 1);
+  if (k.length < 9) return say('Type their full WhatsApp number.', 1);
+  const p = getProfile() || {};
+  if (k === key(p.phone)) return say('That is your own number.', 1);
+  $('csave').disabled = true;
+  try {
+    const s = await getDoc(doc(db, 'phones', k)), uid = s.exists() ? s.data().uid : null;
+    await setDoc(doc(db, 'users', me.uid, 'contacts', k), {name, phone, createdAt: serverTimestamp(), ...(uid ? {uid} : {})});
+    $('csheet').hidden = true;
+    if (uid) openDm(uid, {name, phone});
+    else { say(name + ' saved. They are not on the app yet, so tap their name to invite them on WhatsApp.'); }
+  } catch (err) { say(err.message, 1); }
+  $('csave').disabled = false;
+};

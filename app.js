@@ -3,11 +3,13 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml} from './chat.js';
+import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml} from './chat.js';
 
-import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
+import {loginName, setupPassword, createLogins, paintLogins} from './logins.js';
 
 import {initList, stopList, paintList} from './chatlist.js';
+
+import {startStatus, stopStatus} from './status.js';
 
 const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
@@ -28,6 +30,7 @@ const SUPER = ADMIN_EMAIL.toLowerCase();
 const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; clearTimeout(t0); t0 = setTimeout(() => $('msg').textContent = '', 4000); };
 const go = t => { $('ginfo').hidden = true; ['chats','group','prof','admin'].forEach(x => $('tab-' + x).hidden = x !== t); document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'group' ? 'chats' : t))); $('msgs').scrollTop = 1e9; markRead(); if (t === 'chats') paintList(); };
 $('cback').onclick = () => go('chats');
+document.addEventListener('open-group', () => go('group'));
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 
 // ---- sign in / out ----
@@ -50,14 +53,14 @@ $('theme').onchange = () => { applyTheme($('theme').value); try { localStorage.s
 onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
-  stopChat(); stopList(); lastPhone = undefined;
-  if (!u) { $('newpw').hidden = true; return; }
+  stopChat(); stopList(); stopStatus(); lastPhone = undefined;
+  if (!u) return;
   const em = u.email.toLowerCase();
   isAdmin = em === SUPER || (await getDoc(doc(db, 'admins', em))).exists();
   document.querySelector('[data-tab=admin]').hidden = !isAdmin;
   $('addadm').hidden = em !== SUPER;
   await loadProfile();
-  askNewPassword({db, auth, say}, profile);
+  setupPassword({db, auth, say});
   initList({db, me, say, esc, go, getProfile: () => profile});
   go(profile && (profile.groupId || hasPrefs(profile)) ? 'chats' : 'prof');
   if (isAdmin) loadAdmin();
@@ -144,13 +147,14 @@ const link = s => esc(s).replace(/(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])/g, u => `<
 const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '233' + d.slice(1); return 'https://wa.me/' + d; };
 const msgHtml = (id, m) => {
   const mine = m.uid === me.uid, d = m.createdAt && m.createdAt.toDate();
+  if (m.deleted === true) return `<div class="m ${mine ? 'me' : ''} del" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}<span class="gone">🚫 This message was deleted</span><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
   const q = m.replyTo ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
   const f = m.fwd ? '<div class="fwd"><i data-lucide="forward"></i>Forwarded</div>' : '';
-  return `<div class="m ${mine ? 'me' : ''}" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${link(m.text)}</p>` : ''}<small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
+  return `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${stkHtml(m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${mentionHtml(link(m.text))}</p>` : ''}${lpHtml(m)}${rxHtml(id, m)}<small>${m.edited === true ? 'edited · ' : ''}${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
 };
 function startReply(id) {
   const m = M[id]; if (!m) return;
-  R = {mid: id, name: m.name, text: String(m.text || (m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : '')).slice(0, 120)};
+  R = {mid: id, name: m.name, text: String(m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : '')).slice(0, 120)};
   $('rname').textContent = m.uid === me.uid ? 'You' : m.name; $('rtext').textContent = R.text;
   $('rbar').hidden = false; $('text').focus();
 }
@@ -185,10 +189,11 @@ $('gback').onclick = () => { $('ginfo').hidden = true; markRead(); };
 async function showGroup() {
   const has = !!(profile && profile.groupId);
   ['gbar', 'msgs', 'send'].forEach(i => $(i).hidden = !has);
-  $('empty').hidden = has; $('linkrow').hidden = true; stopReply(); $('ginfo').hidden = true;
+  $('empty').hidden = has; $('linkrow').hidden = true; $('descrow').hidden = true; stopReply(); $('ginfo').hidden = true;
   if (unsub) { unsub(); unsub = null; }
   stopChat(); delete box.dataset.ready;
   const self = {name: (profile && profile.name) || '', phone: (profile && profile.phone) || ''};
+  startStatus({db, me, gid: has ? profile.groupId : null, say, esc, name: self.name});
   if (!has) {
     startChat({db, me, gid: null, members: [], say, esc, self}); paintDots();
     $('empty').innerHTML = profile ? `<h2>Welcome, ${esc(profile.name)}</h2><p>Your preferences are saved. Your group chat appears here as soon as groups are formed.</p>`
@@ -200,33 +205,48 @@ async function showGroup() {
   const lead = g.members.find(m => m.uid === g.leaderUid);
   const room = 'https://meet.jit.si/StudyGroup-' + profile.groupId;
   $('gname').textContent = g.name; $('iname').textContent = g.name;
-  $('gsub').textContent = g.members.map(m => m.name).join(', ');
+  $('gsub').dataset.names = g.members.map(m => m.name).join(', '); $('gsub').textContent = $('gsub').dataset.names;
   $('islot').textContent = g.slot + ', leader: ' + (lead ? lead.name : 'not set');
   $('jitsi').href = room; $('video').href = room;
   $('join').hidden = !g.meetLink; $('join').href = g.meetLink || '#';
   $('linkbtn').hidden = g.leaderUid !== me.uid;
   $('link').value = g.meetLink || ''; $('savelink').dataset.save = profile.groupId;
+  $('gdesc').textContent = g.desc || 'No description yet.';
+  $('descbtn').hidden = g.leaderUid !== me.uid; $('desc').value = g.desc || '';
   $('icount').textContent = g.members.length + ' members';
+  // each member keeps their current number in groups/{gid}/people/{uid}, so numbers are always visible to the group
+  const P = {};
+  try {
+    if (profile.phone) await setDoc(doc(db, 'groups', profile.groupId, 'people', me.uid), {name: profile.name || '', phone: profile.phone});
+    (await getDocs(collection(db, 'groups', profile.groupId, 'people'))).docs.forEach(d => P[d.id] = d.data());
+  } catch (e) { console.error('people', e); }
+  const people = Object.fromEntries(g.members.map(m => [m.uid, {name: m.name, phone: (P[m.uid] || {}).phone || m.phone || (U[m.uid] || {}).phone || ''}]));
   $('imembers').innerHTML = g.members.map(m => {
-    const ph = m.phone || (U[m.uid] || {}).phone || '', who = m.uid === me.uid;
+    const ph = people[m.uid].phone, who = m.uid === me.uid;
     return `<div class="mem"><div class="av">${esc((m.name || '?').trim().charAt(0).toUpperCase())}</div>
-      <div class="grow"><b>${esc(m.name)}${who ? ' (you)' : ''}</b>${m.uid === g.leaderUid ? '<span class="tag">Leader</span>' : ''}<small>${esc(ph)}</small></div>
+      <div class="grow"><b>${esc(m.name)}${who ? ' (you)' : ''}</b>${m.uid === g.leaderUid ? '<span class="tag">Leader</span>' : ''}<small>${ph ? esc(ph) : 'No number saved yet'}</small></div>
       ${!who && !m.uid.startsWith('imp_') ? `<button class="ic" data-dm="${esc(m.uid)}" aria-label="Private chat"><i data-lucide="message-square"></i></button>` : ''}
       ${ph && !who ? `<a class="ic" href="tel:${esc(ph)}" aria-label="Call"><i data-lucide="phone"></i></a><a class="ic" href="${waUrl(ph)}" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle"></i></a>` : ''}</div>`;
   }).join('');
   lucide.createIcons();
-  startChat({db, me, gid: profile.groupId, members: g.members, say, esc, self});
+  startChat({db, me, gid: profile.groupId, members: g.members, people, say, esc, self});
   paintDots();
   unsub = onSnapshot(query(collection(db, 'groups', profile.groupId, 'messages'), orderBy('createdAt'), limitToLast(100)), snap => {
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     const added = box.dataset.ready ? snap.docChanges().filter(c => c.type === 'added' && c.doc.data().uid !== me.uid).length : 0;
     snap.docs.forEach(d => M[d.id] = d.data({serverTimestamps: 'estimate'}));
-    box.innerHTML = snap.docs.map(d => msgHtml(d.id, M[d.id])).join('');
+    let prev = 0;
+    box.innerHTML = snap.docs.map(d => { const t = M[d.id].createdAt ? M[d.id].createdAt.toMillis() : 0, h = dayHtml(prev, t) + msgHtml(d.id, M[d.id]); if (t) prev = t; return h; }).join('');
     if (stick || !box.dataset.ready) { box.scrollTop = 1e9; box.dataset.ready = 1; }
     if (!stick && added) bumpUnread(added);
     groupMessages(M);
   }, err => say(err.message, 1));
 }
+$('descbtn').onclick = () => $('descrow').hidden = !$('descrow').hidden;
+$('savedesc').onclick = async () => {
+  try { await updateDoc(doc(db, 'groups', profile.groupId), {desc: $('desc').value.trim().slice(0, 500)}); say('Description saved.'); await showGroup(); $('ginfo').hidden = false; }
+  catch (err) { say(err.message, 1); }
+};
 $('linkbtn').onclick = () => $('linkrow').hidden = !$('linkrow').hidden;
 $('send').onsubmit = async e => {
   e.preventDefault();

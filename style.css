@@ -188,3 +188,25 @@ img.pic{display:block;width:260px;max-width:100%;max-height:340px;object-fit:cov
 
 #prefstat .hint{display:flex;gap:6px;align-items:center}
 #prefstat .hint svg{width:18px;height:18px;color:var(--pri);flex:none}
+
+/* step 4: Chats home screen */
+#tab-chats{background:var(--bg);position:relative}
+.ctitle{font-size:1.25rem;font-family:Georgia,serif}
+#csearch{padding:8px 12px;background:var(--bg)}
+#csearch input{margin:0;border-radius:999px;border:0;background:var(--card);padding:10px 16px}
+#clist{flex:1;overflow:auto;padding-bottom:96px}
+.crow{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:0;padding:10px 14px;border-radius:0;background:transparent;color:var(--ink);font-weight:400;text-align:left;border-bottom:1px solid var(--line)}
+.crow .av{width:48px;height:48px;color:#fff;font-weight:700;font-size:1.1rem}
+.cmid{flex:1;min-width:0}
+.cmid b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmid small{display:block;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cside{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;min-width:46px}
+.cside time{font-size:.72rem;color:var(--mut)}
+.crow.new .cside time{color:var(--pri)}
+.crow.new .cmid b,.crow.new .cmid small{color:var(--ink);font-weight:700}
+.cbadge{min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--pri);color:#fff;font-style:normal;font-size:.75rem;font-weight:700;display:grid;place-items:center}
+.cempty{padding:30px 24px;text-align:center}
+#cadd{position:absolute;right:18px;bottom:calc(22px + env(safe-area-inset-bottom));width:58px;height:58px;padding:0;border-radius:18px;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:5}
+#cadd svg{width:28px;height:28px}
+#cform .row{margin-top:4px}
+#gbar .ic#cback{flex:none}

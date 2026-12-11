@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 let db, me, gid, members = [], say, esc;
 let subs = [], dmSub = null, other = null;
 let reads = {}, chats = {}, last = {}, marked = 0;
+let pins = [], pinAt = 0, found = [], fi = -1, newCount = 0;
 let rec = null;                        // the voice note being recorded
 let sel = new Set(), selBox = null;   // selected message ids, and the chat box they are in
 
@@ -32,7 +33,7 @@ const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWit
 
 export function stopChat() {
   subs.forEach(f => f()); subs = []; closeDm(); cancelRec();
-  reads = {}; chats = {}; last = {}; marked = 0;
+  reads = {}; chats = {}; last = {}; marked = 0; pins = []; pinAt = 0; newCount = 0; closeSearch(); paintPins(); paintDown();
 }
 
 export function startChat(ctx) {
@@ -41,6 +42,10 @@ export function startChat(ctx) {
   subs.push(onSnapshot(collection(db, 'groups', gid, 'reads'), s => {
     reads = Object.fromEntries(s.docs.map(d => [d.id, ms(d.data({serverTimestamps: 'estimate'}).at)]));
     paintSeen();
+  }, e => say(e.message, 1)));
+  subs.push(onSnapshot(collection(db, 'groups', gid, 'pins'), s => {
+    pins = s.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: 'estimate'})})).sort((a, b) => ms(a.at) - ms(b.at));
+    pinAt = pins.length - 1; paintPins(); paintSel();
   }, e => say(e.message, 1)));
   subs.push(onSnapshot(query(collection(db, 'dms'), where('members', 'array-contains', me.uid)), s => {
     chats = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
@@ -59,7 +64,7 @@ function applyHidden(box) {
 
 // ---- group "Seen by" ----
 export function groupMessages(map) {
-  last = map; applyHidden($('msgs')); paintSel(); icons(); markRead(); paintSeen();
+  last = map; applyHidden($('msgs')); paintSel(); icons(); markRead(); paintSeen(); paintPins(); paintDown(); if (!$('sbar').hidden) runSearch(true);
 }
 
 export function markRead() {
@@ -165,7 +170,9 @@ function paintSel() {
   document.body.classList.toggle('selecting', sel.size > 0);
   $('selbar').hidden = !sel.size;
   $('selcount').textContent = sel.size;
-  $('selreply').hidden = !(sel.size === 1 && selBox && selBox.id === 'msgs');
+  const one = sel.size === 1 && selBox && selBox.id === 'msgs';
+  $('selreply').hidden = !one; $('selpin').hidden = !one;
+  if (one) { const was = pins.some(p => p.id === [...sel][0]); $('selpin').innerHTML = `<i data-lucide="${was ? 'pin-off' : 'pin'}"></i>`; $('selpin').setAttribute('aria-label', was ? 'Unpin message' : 'Pin message'); icons(); }
 }
 function clearSel() { sel.clear(); selBox = null; paintSel(); }
 function pick(el, box) {
@@ -485,3 +492,78 @@ async function openDoc(d) {
 }
 document.addEventListener('click', e => { const d = e.target.closest('.doc'); if (d) openDoc(d); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('doc')) openDoc(e.target); });
+
+
+// ---- step 2: pinned messages, search, scroll-down arrow (group chat) ----
+const gbox = () => $('msgs');
+
+// pins: stored at groups/{gid}/pins/{messageId}
+function paintPins() {
+  const p = pins[pinAt];
+  $('pinbar').hidden = !p;
+  if (p) { $('pintext').textContent = (p.name ? p.name + ': ' : '') + p.text; $('pincount').textContent = pins.length > 1 ? (pinAt + 1) + '/' + pins.length : ''; }
+  gbox().querySelectorAll('.m').forEach(el => el.classList.toggle('pinned', pins.some(x => x.id === el.dataset.id)));
+}
+$('pinbar').onclick = () => {
+  const p = pins[pinAt]; if (!p) return;
+  const el = gbox().querySelector(`.m[data-id="${CSS.escape(p.id)}"]`);
+  if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 1300); }
+  else say('That message is older than the messages loaded here.');
+  pinAt = (pinAt - 1 + pins.length) % pins.length; paintPins();
+};
+$('selpin').onclick = async () => {
+  const els = ordered(); if (els.length !== 1 || !gid) return;
+  const el = els[0], id = el.dataset.id, ref = doc(db, 'groups', gid, 'pins', id);
+  const who = el.classList.contains('me') ? 'You' : ((el.querySelector('.who') || {}).textContent || '');
+  const was = pins.some(p => p.id === id);
+  clearSel();
+  try {
+    if (was) { await deleteDoc(ref); say('Unpinned.'); }
+    else { await setDoc(ref, {mid: id, name: who === 'You' ? (members.find(m => m.uid === me.uid) || {}).name || 'You' : who, text: label(el).slice(0, 120), by: me.uid, at: serverTimestamp()}); say('Pinned.'); }
+  } catch (e) { say(e.message, 1); }
+};
+
+// search the messages that are loaded in the chat
+function runSearch(keep) {
+  const q = $('sq').value.trim().toLowerCase();
+  gbox().querySelectorAll('.m.found').forEach(e => e.classList.remove('found', 'cur'));
+  found = !q ? [] : [...gbox().querySelectorAll('.m')].filter(el => [el.querySelector('p'), el.querySelector('.dn'), el.querySelector('.who')]
+    .some(n => n && n.textContent.toLowerCase().includes(q)));
+  if (!(keep && fi >= 0 && fi < found.length)) fi = found.length - 1;
+  found.forEach(e => e.classList.add('found'));
+  showFound(q, !keep);
+}
+function showFound(q, scroll) {
+  found.forEach(e => e.classList.remove('cur'));
+  const el = found[fi];
+  if (el) { el.classList.add('cur'); if (scroll) el.scrollIntoView({block: 'center', behavior: 'smooth'}); }
+  $('scount').textContent = found.length ? (fi + 1) + '/' + found.length : (q ? '0' : '');
+}
+function stepFound(d) {
+  if (!found.length) return;
+  fi = (fi + d + found.length) % found.length; showFound($('sq').value, true);
+}
+function closeSearch() {
+  if ($('sbar').hidden) return;
+  $('sbar').hidden = true; $('sq').value = ''; runSearch(false);
+}
+$('gsearch').onclick = () => {
+  if (!$('sbar').hidden) return closeSearch();
+  $('sbar').hidden = false; $('sq').focus();
+};
+$('sx').onclick = closeSearch;
+$('sq').oninput = () => runSearch(false);
+$('sq').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); stepFound(-1); } };
+$('sup').onclick = () => stepFound(-1);
+$('sdn').onclick = () => stepFound(1);
+
+// arrow that jumps to the newest message, with a count of new ones while you were scrolled up
+const nearEnd = () => gbox().scrollHeight - gbox().scrollTop - gbox().clientHeight < 200;
+function paintDown() {
+  const far = !gbox().hidden && !nearEnd();
+  if (!far) newCount = 0;
+  $('down').hidden = !far; $('dn').textContent = newCount > 99 ? '99+' : newCount; $('dn').hidden = !newCount;
+}
+export function bumpUnread(n) { newCount += n; paintDown(); }
+gbox().addEventListener('scroll', paintDown, {passive: true});
+$('down').onclick = () => { newCount = 0; gbox().scrollTo({top: gbox().scrollHeight, behavior: 'smooth'}); };

@@ -1,3 +1,3 @@
-const C='sg-v10',F=['./','index.html','style.css','app.js','nav.js','chat.js','logins.js','firebase-config.js','icon.svg'];
+const C='sg-v11',F=['./','index.html','style.css','app.js','nav.js','chat.js','chatlist.js','logins.js','firebase-config.js','icon.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F))));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))});

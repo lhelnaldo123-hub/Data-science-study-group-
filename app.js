@@ -1,6 +1,6 @@
 import {firebaseConfig as cfg, ADMIN_EMAIL, MIN_SIZE, MAX_SIZE} from './firebase-config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField} from './chat.js';
@@ -13,7 +13,7 @@ import {startStatus, stopStatus} from './status.js';
 import {showGroupKit, stopGroupKit} from './groupkit.js';
 import {paintMoveTools} from './people.js';
 import {paintDashboard} from './dash.js';
-import {paintGroupEdit, iconHtml} from './gedit.js';
+import {paintGroupEdit, iconHtml, adminEditHtml, wireAdminEdit} from './gedit.js';
 import {startAnnouncements, stopAnnouncements, showMeeting, stopMeeting} from './extras.js';
 
 const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
@@ -41,7 +41,8 @@ document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dat
 // ---- sign in / out ----
 const cred = fn => async () => {
   try { const v = $('email').value.trim();
-    await fn(auth, fn === signInWithEmailAndPassword ? loginName(v) : v, $('pass').value); }
+    const r = await fn(auth, fn === signInWithEmailAndPassword ? loginName(v) : v, $('pass').value);
+    if (fn === createUserWithEmailAndPassword && r && r.user) sendEmailVerification(r.user).catch(() => {}); }
   catch (e) { say(e.code.replace('auth/', '').replace(/-/g, ' '), 1); }
 };
 $('signin').onclick = cred(signInWithEmailAndPassword);
@@ -61,7 +62,13 @@ onAuthStateChanged(auth, async u => {
   stopChat(); stopList(); stopStatus(); stopAnnouncements(); stopMeeting(); stopGroupKit(); lastPhone = undefined;
   if (!u) { $('newpw').hidden = true; return; }
   const em = u.email.toLowerCase();
-  isAdmin = em === SUPER || (await getDoc(doc(db, 'admins', em))).exists();
+  let cand = em === SUPER;
+  if (!cand) { try { cand = (await getDoc(doc(db, 'admins', em))).exists(); } catch (e) {} }
+  isAdmin = cand && u.emailVerified;   // the rules also require a verified email
+  if (cand && !u.emailVerified) {
+    sendEmailVerification(u).catch(() => {});
+    say('Admin needs a verified email. We sent you a link. Open it, then sign out and sign in again. Or use Sign in with Google.', 1);
+  }
   document.querySelector('[data-tab=admin]').hidden = !isAdmin;
   $('addadm').hidden = em !== SUPER;
   await loadProfile();
@@ -295,7 +302,8 @@ async function loadAdmin() {
     const b = writeBatch(db); gs.slice(i, i + 400).forEach(g => b.set(doc(db, 'open', g.id), {slot: g.slot, n: g.memberIds.length})); await b.commit();
   }
   $('stats').textContent = `${us.length} signed up, ${us.filter(u => !u.groupId).length} waiting, ${gs.length} groups.`;
-  $('glist').innerHTML = gs.map(g => `<div class="card"><b>${esc(g.name)}</b><br>${esc(g.slot)}<details><summary>${g.members.length} people</summary>${g.members.map(m => esc(m.name) + ' ' + esc((U[m.uid] || {}).phone || '')).join('<br>')}</details>${linkBox(g.id, g.meetLink)}</div>`).join('');
+  $('glist').innerHTML = gs.map(g => `<div class="card"><b>${esc(g.name)}</b><br>${esc(g.slot)}<details><summary>${g.members.length} people</summary>${g.members.map(m => esc(m.name) + ' ' + esc((U[m.uid] || {}).phone || '')).join('<br>')}</details>${linkBox(g.id, g.meetLink)}${adminEditHtml(g, esc)}</div>`).join('');
+  wireAdminEdit({db, say, reload: loadAdmin});
   await paintLogins({db, esc});
   paintMoveTools({db, say, esc, U, Gs, MAX_SIZE, reload: loadAdmin});
   paintDashboard({db, U, Gs, esc, MAX_SIZE, MIN_SIZE});

@@ -64,6 +64,7 @@
       <a id="join" class="ic wide alt" target="_blank" rel="noopener" hidden><i data-lucide="external-link"></i>Open the group's Meet/Zoom link</a>
       <button id="linkbtn" class="alt wide" hidden><i data-lucide="link"></i>Set Meet/Zoom link</button>
       <div id="linkrow" class="row" hidden><input id="link" placeholder="Paste Meet or Zoom link"><button id="savelink">Save</button></div>
+      <button type="button" id="gdis" class="alt wide"><i data-lucide="timer"></i><span id="gdist">Disappearing messages: Off</span></button>
       <h3 id="icount"></h3>
       <div id="imembers"></div>
     </div>
@@ -72,6 +73,7 @@
   <section id="dm" hidden>
     <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow" id="dmhead" role="button" tabindex="0"><b id="dmname"></b><small id="dmsub">Private chat · tap for options</small></div></header>
     <div id="dmmsgs"></div>
+    <div id="drbar" hidden><div class="grow"><b id="drname"></b><span id="drtext"></span></div><button type="button" id="drx" class="ic" aria-label="Cancel reply"><i data-lucide="x"></i></button></div>
     <form id="dmsend"><button type="button" id="dmemo" class="att" aria-label="Emoji"><i data-lucide="smile"></i></button><button type="button" id="dmattach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
@@ -213,6 +215,7 @@
   <button id="pdm" class="opt"><i data-lucide="message-square"></i>Message in the app</button>
   <a id="pwa" class="opt" target="_blank" rel="noopener"><i data-lucide="message-circle"></i>WhatsApp message</a>
   <a id="pcall" class="opt"><i data-lucide="phone"></i>Call</a>
+  <button type="button" id="pdis" class="opt" hidden><i data-lucide="timer"></i>Disappearing messages</button>
 </div></div>
 
 <input type="file" id="fcam" accept="image/*" capture="environment" hidden>
@@ -223,6 +226,7 @@
     <button type="button" id="acam" class="tile"><span class="disc c1"><i data-lucide="camera"></i></span>Camera</button>
     <button type="button" id="agal" class="tile"><span class="disc c2"><i data-lucide="image"></i></span>Gallery</button>
     <button type="button" id="adoc" class="tile"><span class="disc c3"><i data-lucide="file-text"></i></span>Document</button>
+    <button type="button" id="apoll" class="tile"><span class="disc c4"><i data-lucide="list-checks"></i></span>Poll</button>
   </div>
 </div></div>
 
@@ -251,6 +255,22 @@
   </div>
 </div></div>
 <input type="file" id="fgif" accept="image/gif" hidden>
+
+<div id="plsheet" class="ov" hidden><div class="sheet">
+  <h3>New poll</h3>
+  <label>Question<input id="plq" maxlength="150" autocomplete="off" placeholder="Which day suits you best?"></label>
+  <div id="plopts"></div>
+  <button type="button" id="pladd" class="alt wide"><i data-lucide="plus"></i>Add option</button>
+  <label class="chip"><input type="checkbox" id="plmulti">Allow more than one answer</label>
+  <div class="row"><button type="button" id="plcancel" class="alt grow">Cancel</button><button type="button" id="plsend" class="grow"><i data-lucide="send"></i>Send poll</button></div>
+</div></div>
+
+<div id="dsheet" class="ov" hidden><div class="sheet">
+  <h3>Disappearing messages</h3>
+  <p class="hint" id="dnote"></p>
+  <div id="dopts"></div>
+  <button type="button" id="dclose" class="opt"><i data-lucide="x"></i>Close</button>
+</div></div>
 
 <div id="viewer" class="ov" hidden><img id="vimg" alt="Photo"></div>
 <script type="module" src="nav.js"></script>

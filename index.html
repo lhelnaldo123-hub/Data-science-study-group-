@@ -61,7 +61,7 @@
   </section>
 
   <section id="dm" hidden>
-    <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow"><b id="dmname"></b><small>Private chat</small></div></header>
+    <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow" id="dmhead" role="button" tabindex="0"><b id="dmname"></b><small>Private chat · tap for options</small></div></header>
     <div id="dmmsgs"></div>
     <form id="dmsend"><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button aria-label="Send"><i data-lucide="send"></i></button></form>
   </section>
@@ -111,6 +111,34 @@
     <button data-tab="admin" aria-label="Admin" hidden><i data-lucide="shield"></i></button>
   </nav>
 </div>
+<header id="selbar" class="bar" hidden>
+  <button id="selx" class="ic" aria-label="Cancel selection"><i data-lucide="x"></i></button>
+  <b id="selcount" class="grow">0</b>
+  <button id="selreply" class="ic" aria-label="Reply"><i data-lucide="reply"></i></button>
+  <button id="selcopy" class="ic" aria-label="Copy"><i data-lucide="copy"></i></button>
+  <button id="selfwd" class="ic" aria-label="Forward"><i data-lucide="forward"></i></button>
+  <button id="seldel" class="ic" aria-label="Delete"><i data-lucide="trash-2"></i></button>
+</header>
+
+<div id="fwd" class="ov" hidden><div class="sheet">
+  <h3>Forward to</h3>
+  <div id="fwdlist"></div>
+  <button id="fwdgo" class="wide" disabled><i data-lucide="send"></i>Send</button>
+</div></div>
+
+<div id="dlg" class="ov" hidden><div class="sheet">
+  <h3 id="dlgtitle">Delete message?</h3>
+  <button id="dlgall" class="opt bad"><i data-lucide="trash-2"></i>Delete for everyone</button>
+  <button id="dlgme" class="opt bad"><i data-lucide="eye-off"></i>Delete for me</button>
+  <button id="dlgno" class="opt"><i data-lucide="x"></i>Cancel</button>
+</div></div>
+
+<div id="psheet" class="ov" hidden><div class="sheet">
+  <div class="mem"><div class="av" id="pav"></div><div class="grow"><b id="pname"></b><small id="pphone"></small></div></div>
+  <button id="pdm" class="opt"><i data-lucide="message-square"></i>Message in the app</button>
+  <a id="pwa" class="opt" target="_blank" rel="noopener"><i data-lucide="message-circle"></i>WhatsApp message</a>
+  <a id="pcall" class="opt"><i data-lucide="phone"></i>Call</a>
+</div></div>
 <script type="module" src="app.js"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
 </body>

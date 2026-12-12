@@ -51,7 +51,7 @@ export function paintList() {
   const msgs = Object.values(last).sort((a, b) => ms(a.createdAt) - ms(b.createdAt)), lm = msgs[msgs.length - 1];
   if (gid) {
     const mine = (reads || {})[me.uid] || 0, pn = ((getProfile && getProfile()) || {}).name || '';
-    const ment = !!pn && msgs.some(m => m.uid !== me.uid && ms(m.createdAt) > mine && String(m.text || '').includes('@' + pn));
+    const ment = msgs.some(m => { const t = String(m.text || ''); return m.uid !== me.uid && ms(m.createdAt) > mine && (/@everyone(?![\w])/i.test(t) || (!!pn && t.includes('@' + pn))); });
     rows.push({open: 'group', group: 1, ment, name: $('gname').textContent || 'Group chat', phone: '',
       text: lm ? (lm.uid === me.uid ? 'You: ' : (lm.name || '') + ': ') + label(lm) : 'No messages yet',
       at: lm ? ms(lm.createdAt) : 0, unread: msgs.filter(m => m.uid !== me.uid && ms(m.createdAt) > mine).length});
@@ -67,12 +67,14 @@ export function paintList() {
     cRows.push({open: 'c:' + c.id, name: c.name, phone: c.phone, text: c.uid ? 'Tap to start a chat' : 'Not on the app yet. Tap to invite', at: 0, unread: 0, quiet: 1});
   });
 
+  const sc = chats[me.uid + '_' + me.uid] || {};   // message yourself: a chat where both people are you
+  const selfRow = {open: 'dm:' + me.uid, self: 1, name: 'You (notes)', phone: '', text: sc.lt || 'Message yourself: notes, links, files', at: ms(sc.at), unread: 0};
   let all;
   if (showArch) all = [{open: 'archback', back: 1, name: 'Back to chats', phone: '', text: archived.length + ' archived', at: 0, unread: 0}, ...archived];
-  else all = [...(archived.length ? [{open: 'arch', arch: 1, name: 'Archived', phone: '', text: archived.length + (archived.length === 1 ? ' chat' : ' chats'), at: 0, unread: archived.reduce((n, r) => n + r.unread, 0)}] : []), ...active, ...cRows];
+  else all = [selfRow, ...(archived.length ? [{open: 'arch', arch: 1, name: 'Archived', phone: '', text: archived.length + (archived.length === 1 ? ' chat' : ' chats'), at: 0, unread: archived.reduce((n, r) => n + r.unread, 0)}] : []), ...active, ...cRows];
   const list = all.filter(r => !q ? true : (!r.arch && !r.back && (r.name + ' ' + r.phone).toLowerCase().includes(q)));
   $('clist').innerHTML = list.length ? list.map(r => `<button type="button" class="crow${r.unread ? ' new' : ''}" data-open="${esc(r.open)}">
-      <span class="av">${r.group ? '<i data-lucide="users"></i>' : r.arch ? '<i data-lucide="archive"></i>' : r.back ? '<i data-lucide="arrow-left"></i>' : esc((r.name || '?').trim().charAt(0).toUpperCase())}</span>
+      <span class="av">${r.group ? '<i data-lucide="users"></i>' : r.self ? '<i data-lucide="bookmark"></i>' : r.arch ? '<i data-lucide="archive"></i>' : r.back ? '<i data-lucide="arrow-left"></i>' : esc((r.name || '?').trim().charAt(0).toUpperCase())}</span>
       <span class="cmid"><b>${esc(r.name)}</b><small>${esc(r.text)}</small></span>
       <span class="cside"><time>${when(r.at ? {toMillis: () => r.at} : null)}</time><span class="bd">${r.ment ? '<i class="cbadge at">@</i>' : ''}${r.unread ? `<i class="cbadge">${r.unread > 99 ? '99+' : r.unread}</i>` : ''}</span></span></button>`).join('')
     : `<p class="hint cempty">${q ? 'No chats match your search.' : 'No chats yet. Tap + to add a contact and start a private chat.'}</p>`;
@@ -86,7 +88,7 @@ let lpT = 0, lpAt = 0, lpS = null, rowK = null;
 const rowOf = e => {
   const b = e.target.closest('.crow'); if (!b) return null;
   const o = b.dataset.open, k = o === 'group' ? 'group' : o.startsWith('dm:') ? o.slice(3) : null;
-  return k ? {k, name: b.querySelector('b').textContent} : null;
+  return k && ctx && k !== ctx.me.uid ? {k, name: b.querySelector('b').textContent} : null;
 };
 function openRowSheet(r) {
   rowK = r.k; $('rowname').textContent = r.name;

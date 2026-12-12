@@ -95,6 +95,10 @@
         <input type="file" id="gfile" accept="image/*" hidden>
         <button type="button" id="gsave" class="wide">Save</button>
       </div>
+      <h3>Invite link</h3>
+      <p class="hint">Anyone with this link can join the group after they sign up (up to 10 people).</p>
+      <div class="row"><input id="invlink" readonly aria-label="Invite link"><button type="button" id="invcopy" class="alt">Copy</button></div>
+      <a id="invwa" class="opt" target="_blank" rel="noopener"><i data-lucide="message-circle"></i>Share on WhatsApp</a>
       <h3>Description</h3>
       <p id="gdesc" class="hint"></p>
       <button id="descbtn" class="alt wide" hidden><i data-lucide="pencil"></i>Edit description</button>
@@ -117,7 +121,7 @@
       <a id="join" class="ic wide alt" target="_blank" rel="noopener" hidden><i data-lucide="external-link"></i>Open the group's Meet/Zoom link</a>
       <button id="linkbtn" class="alt wide" hidden><i data-lucide="link"></i>Set Meet/Zoom link</button>
       <div id="linkrow" class="row" hidden><input id="link" placeholder="Paste Meet or Zoom link"><button id="savelink">Save</button></div>
-      <button type="button" id="gdis" class="alt wide"><i data-lucide="timer"></i><span id="gdist">Disappearing messages: Off</span></button>
+      <button type="button" id="gdis" class="alt wide" data-acc-end><i data-lucide="timer"></i><span id="gdist">Disappearing messages: Off</span></button>
       <h3 id="icount"></h3>
       <div id="imembers"></div>
     </div>
@@ -153,6 +157,9 @@
       </div>
       <button type="submit" id="profsave">Save</button>
     </form>
+    <h3>Privacy</h3>
+    <label class="chk"><input type="checkbox" id="prshow" checked> Show when I am online and my last seen</label>
+    <p class="hint">If you turn this off, you will not see other people's online status either.</p>
     <h3>Theme</h3>
     <label><select id="theme"><option value="auto">Match my phone</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
     <div id="instbox" hidden><h3>Install the app</h3><p id="insthint" class="hint"></p><button id="instbtn" class="wide" hidden><i data-lucide="download"></i>Install app</button></div>
@@ -179,7 +186,7 @@
     <h3>Logins for imported people</h3>
     <button id="mklog" class="wide"><i data-lucide="key-round"></i>Create logins</button>
     <div id="llist"></div>
-    <div id="addadm" hidden>
+    <div id="addadm" hidden data-acc-end>
       <h3>Admins</h3>
       <div class="row"><input id="newadm" type="email" placeholder="Email of new admin"><button id="addbtn">Add</button></div>
       <div id="alist"></div>

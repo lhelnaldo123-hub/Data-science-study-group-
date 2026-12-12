@@ -1,0 +1,152 @@
+name: Build apps (Android, Windows, Linux)
+
+# Runs every time you upload a new zip (or any file) to the repository.
+# You can also run it by hand: Actions tab > Build apps > Run workflow.
+on:
+  push:
+    branches: [main, master]
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # 1. Find the newest zip in the repository, unzip it and hand the project to the three builds
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Unzip the project
+        run: |
+          set -e
+          mkdir -p _src _proj
+          ZIP=$(git log -1 --format= --name-only --diff-filter=AM -- '*.zip' | head -1 || true)
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then ZIP=$(ls -S *.zip 2>/dev/null | head -1 || true); fi
+          if [ -n "$ZIP" ] && [ -f "$ZIP" ]; then
+            echo "Unzipping: $ZIP"
+            unzip -q -o "$ZIP" -d _src
+          else
+            echo "No zip found, using the files in the repository"
+            rsync -a --exclude=_src --exclude=_proj --exclude=.git ./ _src/
+          fi
+          IDX=$(find _src -name index.html -not -path '*/node_modules/*' -not -path '*/www/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          if [ -z "$IDX" ]; then echo "index.html was not found in the zip"; exit 1; fi
+          cp -a "$(dirname "$IDX")"/. _proj/
+          if [ ! -d _proj/native ]; then echo "The 'native' folder is missing from the zip"; exit 1; fi
+          ls _proj
+      - uses: actions/upload-artifact@v4
+        with:
+          name: project
+          path: _proj
+          include-hidden-files: true
+
+  # 2. Android app (APK)
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: project
+          path: proj
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build the Android app
+        working-directory: proj/native
+        run: |
+          npm install --no-audit --no-fund
+          node scripts/prepare.js
+          npx cap add android
+          node scripts/patch-android.js
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+      - name: Name the file
+        run: cp proj/native/android/app/build/outputs/apk/release/app-release.apk StudyGroups.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-android
+          path: StudyGroups.apk
+
+  # 3. Windows app (installer)
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: project
+          path: proj
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build the Windows app
+        working-directory: proj/native
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund
+          node scripts/prepare.js
+          npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-windows
+          path: proj/native/dist/StudyGroups-Setup.exe
+
+  # 4. Linux app (AppImage and .deb)
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: project
+          path: proj
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build the Linux app
+        working-directory: proj/native
+        run: |
+          npm install --no-audit --no-fund
+          node scripts/prepare.js
+          npx electron-builder --linux AppImage deb --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-linux
+          path: |
+            proj/native/dist/StudyGroups.AppImage
+            proj/native/dist/StudyGroups.deb
+
+  # 5. Put the files on the Releases page. The links ".../releases/latest/download/<file>" always give the newest one.
+  release:
+    needs: [android, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          merge-multiple: true
+          path: out
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Study Groups build ${{ github.run_number }}
+          make_latest: true
+          files: |
+            out/StudyGroups.apk
+            out/StudyGroups-Setup.exe
+            out/StudyGroups.AppImage
+            out/StudyGroups.deb

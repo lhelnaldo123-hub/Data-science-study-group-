@@ -22,6 +22,7 @@
   window.addEventListener('error', function (e) {
     var t = e.target;
     if (t && t !== window && t.tagName !== 'SCRIPT') return;
+    if (t && t.src && /apis\.google\.com|gstatic\.com\/recaptcha/.test(t.src)) return;   // optional Google sign-in helper, not needed for email login
     var f = String(e.filename || (t && t.src) || '').split('/').pop();
     show((e.message || 'a file did not load') + (f ? ' [' + f + (e.lineno ? ':' + e.lineno : '') + ']' : ''));
   }, true);
@@ -204,6 +205,17 @@
       <h3>Admins</h3>
       <div class="row"><input id="newadm" type="email" placeholder="Email of new admin"><button id="addbtn">Add</button></div>
       <div id="alist"></div>
+    </div>
+    <h3>Waiting for a group</h3>
+    <p id="wcount" class="hint"></p>
+    <div id="wlist"></div>
+    <div id="ngbox" hidden>
+      <h3>Create a new group</h3>
+      <p class="hint">Tick the people above, choose a name and a meeting slot, then create the group. <span id="ngcount"></span></p>
+      <label>Group name<input id="ngname" maxlength="40" placeholder="Group name" autocomplete="off"></label>
+      <label>Meeting slot<select id="ngslot"></select></label>
+      <p id="ngnote" class="hint"></p>
+      <button id="nggo" class="wide"><i data-lucide="users"></i>Create group with ticked people</button>
     </div>
     <h3>Move or add a person</h3>
     <p class="hint">People with no group are listed first. Pick the person, then the group.</p>

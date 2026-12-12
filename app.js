@@ -1,11 +1,12 @@
 import {firebaseConfig as cfg, ADMIN_EMAIL, MIN_SIZE, MAX_SIZE} from './firebase-config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField, rich} from './chat.js';
 import {startPresence, stopPresence, presenceText, lookPresence} from './presence.js';
 import {accordion} from './accordion.js';
+import {notifyChat, describe} from './notify.js';
 
 import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
@@ -19,7 +20,11 @@ import {paintGroupEdit, iconHtml, adminEditHtml, wireAdminEdit} from './gedit.js
 import {startAnnouncements, stopAnnouncements, showMeeting, stopMeeting} from './extras.js';
 import {startBoard, stopBoard, cardHtml, cardText} from './board.js';
 
-const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
+const app = initializeApp(cfg), auth = getAuth(app);
+// Keep a copy of messages on the phone: reopening the app then only reads what is new (far fewer reads, saves the free limit).
+let db;
+try { db = initializeFirestore(app, {localCache: persistentLocalCache({tabManager: persistentMultipleTabManager()})}); }
+catch (e) { db = getFirestore(app); }
 const $ = id => document.getElementById(id);
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const TIMES = ['Morning','Afternoon','Evening','Late night'];
@@ -288,6 +293,7 @@ async function showGroup() {
   unsub = onSnapshot(query(collection(db, 'groups', profile.groupId, 'messages'), orderBy('createdAt'), limitToLast(100)), snap => {
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     const added = box.dataset.ready ? snap.docChanges().filter(c => c.type === 'added' && c.doc.data().uid !== me.uid).length : 0;
+    if (box.dataset.ready) snap.docChanges().forEach(c => { const m = c.doc.data(); if (c.type === 'added' && m.uid !== me.uid && m.deleted !== true) notifyChat(g.name || 'Group chat', (m.name || 'Someone') + ': ' + describe(m), 'group'); });
     snap.docs.forEach(d => M[d.id] = d.data({serverTimestamps: 'estimate'}));
     let prev = 0;
     box.innerHTML = snap.docs.map(d => { const t = M[d.id].createdAt ? M[d.id].createdAt.toMillis() : 0, h = dayHtml(prev, t) + msgHtml(d.id, M[d.id]); if (t) prev = t; return h; }).join('');

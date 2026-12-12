@@ -107,7 +107,11 @@ import('./firebase-config.js').then(m => { window.__repo = m.GITHUB_REPO || ''; 
 const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 function paintInstall() {
   const b = $('instbox'); if (!b) return;
-  if (standalone() || document.documentElement.classList.contains('native') || window.sgDesktop) { b.hidden = true; return; }
+  const Cap = window.Capacitor, isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+  if (isNative || document.documentElement.classList.contains('native') || window.sgDesktop || /Electron/i.test(navigator.userAgent)) { b.hidden = true; return; }
+  const inApp = standalone();
+  $('insthint').hidden = inApp; $('instbtn').hidden = true;
+  if (inApp) { b.hidden = false; paintDownloads(); return; }
   const ip = window.__ip, ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   b.hidden = false;
   $('insthint').textContent = ip ? 'Add Study Groups to your home screen so it opens like an app.'

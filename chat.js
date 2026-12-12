@@ -513,14 +513,14 @@ export const shrink = file => new Promise((ok, no) => {
   im.onload = () => {
     URL.revokeObjectURL(url);
     const c = document.createElement('canvas'), x = c.getContext('2d');
-    let s = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)), q = 0.72, out = '', w = 0, h = 0;
+    let s = Math.min(1, 960 / Math.max(im.naturalWidth, im.naturalHeight)), q = 0.6, out = '', w = 0, h = 0;
     for (let i = 0; i < 8; i++) {
       w = Math.max(1, Math.round(im.naturalWidth * s)); h = Math.max(1, Math.round(im.naturalHeight * s));
       c.width = w; c.height = h;
       x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0, w, h);
       out = c.toDataURL('image/jpeg', q);
-      if (out.length < 400000) break;      // about 300 KB of picture
-      q = Math.max(0.45, q - 0.08); s *= 0.85;
+      if (out.length < 210000) break;      // about 150 KB of picture
+      q = Math.max(0.4, q - 0.07); s *= 0.85;
     }
     out.length < 600000 ? ok({img: out, w, h}) : no(new Error('too big'));
   };
@@ -922,7 +922,7 @@ $('starlist').onclick = async e => {
 };
 
 // ---- typing indicator: a small timestamp is written (at most every 3 seconds) while you type ----
-const fresh = t => !!t && Date.now() - ms(t) < 6000;
+const fresh = t => !!t && Date.now() - ms(t) < 8000;
 const lastFrom = uid => Math.max(0, ...Object.values(last).filter(m => m.uid === uid).map(m => ms(m.createdAt)));
 export function typingOf(uid) {
   const c = chats[pid(uid)] || {}, t = (c.typing || {})[uid];
@@ -944,7 +944,7 @@ function paintTyping() {
   onList();
 }
 function typed(kind) {
-  const now = Date.now(); if (now - tAt[kind] < 3000) return;
+  const now = Date.now(); if (now - tAt[kind] < 5000) return;
   if (kind === 'g') {
     if (!gid) return; tAt.g = now;
     setDoc(doc(db, 'groups', gid, 'typing', me.uid), {at: serverTimestamp()}).catch(() => {});

@@ -12,3 +12,6 @@ export const ADMIN_EMAIL = "aaronaddo846@gmail.com";
 // Group size: fewer than MIN_SIZE people in a slot stay waiting, more than MAX_SIZE split into new groups.
 export const MIN_SIZE = 4;
 export const MAX_SIZE = 10;
+
+// Your GitHub repository (name/repo) that holds the built apps on its Releases page. Example: "aaronaddo/study-group". Leave as is until you know it.
+export const GITHUB_REPO = "lhelnaldo123-hub/Data-science-study-group-";

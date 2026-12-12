@@ -50,3 +50,28 @@ if (native) {
   });
 }
 if (window.sgDesktop) document.documentElement.classList.add('desktop');
+
+// Update banner (downloaded apps only). The build writes build.json; the website has none, so nothing happens there.
+async function checkUpdate() {
+  try {
+    const r = await fetch('build.json', {cache: 'no-store'}); if (!r.ok) return;
+    const mine = +(await r.json()).build; if (!mine) return;
+    const {GITHUB_REPO: repo} = await import('./firebase-config.js');
+    const res = await fetch('https://api.github.com/repos/' + repo + '/releases/latest'); if (!res.ok) return;
+    const latest = +String((await res.json()).tag_name || '').replace('build-', '');
+    let skipped = 0; try { skipped = +localStorage.getItem('sg-skip-build') || 0; } catch (e) {}
+    if (!(latest > mine) || latest <= skipped || $('updbar')) return;
+    const file = native ? 'StudyGroups.apk' : /windows/i.test(navigator.userAgent) ? 'StudyGroups-Setup.exe' : 'StudyGroups.AppImage';
+    const bar = document.createElement('div'); bar.id = 'updbar';
+    bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;display:flex;gap:12px;align-items:center;background:#075e54;color:#fff;padding:12px 14px;border-radius:12px;font:600 .95rem system-ui,sans-serif';
+    bar.innerHTML = '<span style="flex:1">Update available</span><a target="_blank" rel="noopener" style="color:#fff">Download</a><button type="button" style="background:none;border:0;padding:4px;color:#fff;font:inherit;width:auto">Later</button>';
+    bar.querySelector('a').href = 'https://github.com/' + repo + '/releases/latest/download/' + file;
+    bar.querySelector('button').onclick = () => { try { localStorage.setItem('sg-skip-build', latest); } catch (e) {} bar.remove(); };
+    document.body.append(bar);
+  } catch (e) { console.log('update check', e.message); }
+}
+if (native || window.sgDesktop) {
+  checkUpdate();
+  let last = Date.now();   // the app stays open for days, so look again when it comes back (at most every 6 hours)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 216e5) { last = Date.now(); checkUpdate(); } });
+}

@@ -2,8 +2,8 @@
 // Anyone signed in can look up one person at a time. Turn "Show when I am online" off in Settings to hide yours (and you stop seeing theirs).
 import {doc, getDoc, setDoc, onSnapshot, serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-const BEAT = 150000;        // 2.5 minutes between "still here" writes (keeps usage far below the free limit)
-const FRESH = 330000;       // counted as online if the last write is newer than this
+const BEAT = 600000;        // 10 minutes between "still here" writes (keeps usage far below the free limit)
+const FRESH = 690000;       // counted as online if the last write is newer than this
 let db = null, me = null, hide = false, timer = 0, lastW = 0, on = false;
 
 const ms = t => t && t.toMillis ? t.toMillis() : 0;

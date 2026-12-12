@@ -81,7 +81,7 @@
     <button type="button" id="down" aria-label="Scroll to latest message" hidden><i data-lucide="arrow-down"></i><span class="n" id="dn" hidden></span></button>
     <div id="ment" hidden></div>
     <div id="rbar" hidden><div class="grow"><b id="rname"></b><span id="rtext"></span></div><button type="button" id="rx" class="ic" aria-label="Cancel reply"><i data-lucide="x"></i></button></div>
-    <form id="send" hidden><button type="button" id="emo" class="att" aria-label="Emoji"><i data-lucide="smile"></i></button><button type="button" id="attach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="text" placeholder="Message" autocomplete="off"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
+    <form id="send" hidden><button type="button" id="emo" class="att" aria-label="Emoji"><i data-lucide="smile"></i></button><button type="button" id="attach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><textarea id="text" rows="1" placeholder="Message" autocomplete="off" enterkeyhint="enter"></textarea><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
   <section id="ginfo" hidden>
@@ -132,7 +132,7 @@
     <header class="bar"><button id="dmback" class="ic" aria-label="Back"><i data-lucide="arrow-left"></i></button><div class="grow" id="dmhead" role="button" tabindex="0"><b id="dmname"></b><small id="dmsub">Private chat · tap for options</small></div></header>
     <div id="dmmsgs"></div>
     <div id="drbar" hidden><div class="grow"><b id="drname"></b><span id="drtext"></span></div><button type="button" id="drx" class="ic" aria-label="Cancel reply"><i data-lucide="x"></i></button></div>
-    <form id="dmsend"><button type="button" id="dmemo" class="att" aria-label="Emoji"><i data-lucide="smile"></i></button><button type="button" id="dmattach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><input id="dmtext" placeholder="Message" autocomplete="off" maxlength="1000"><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
+    <form id="dmsend"><button type="button" id="dmemo" class="att" aria-label="Emoji"><i data-lucide="smile"></i></button><button type="button" id="dmattach" class="att" aria-label="Attach"><i data-lucide="paperclip"></i></button><textarea id="dmtext" rows="1" placeholder="Message" autocomplete="off" maxlength="1000" enterkeyhint="enter"></textarea><button class="snd" aria-label="Send"><i data-lucide="send"></i></button><button type="button" class="mic" aria-label="Record voice note"><i data-lucide="mic"></i></button><div class="rec"><span class="dot"></span><time>0:00</time><button type="button" class="rcancel" aria-label="Cancel recording"><i data-lucide="trash-2"></i></button><button type="button" class="rsend" aria-label="Send voice note"><i data-lucide="send"></i></button></div></form>
   </section>
 
   <section id="tab-prof" class="tab pad" hidden>
@@ -170,7 +170,13 @@
     <label id="wpdimrow" hidden>Dim my photo<input type="range" id="wpdim" min="0" max="70" value="20"></label>
     <div class="row"><button type="button" id="wpphoto" class="alt grow"><i data-lucide="image"></i>My photo</button><button type="button" id="wpreset" class="alt grow">Reset</button></div>
     <input type="file" id="wpfile" accept="image/*" hidden>
-    <div id="instbox" hidden><h3>Install the app</h3><p id="insthint" class="hint"></p><button id="instbtn" class="wide" hidden><i data-lucide="download"></i>Install app</button></div>
+    <div id="instbox" hidden><h3>Install the app</h3><p id="insthint" class="hint"></p><button id="instbtn" class="wide" hidden><i data-lucide="download"></i>Install app</button>
+      <div id="dlbox" hidden><h3>Download the app</h3><p class="hint">Pick your device. The file downloads straight away.</p>
+        <a class="dl" id="dl-apk" href="#"><i data-lucide="smartphone"></i><span>Android<small>.apk</small></span></a>
+        <a class="dl" id="dl-exe" href="#"><i data-lucide="monitor"></i><span>Windows<small>.exe installer</small></span></a>
+        <a class="dl" id="dl-img" href="#"><i data-lucide="terminal"></i><span>Linux<small>AppImage</small></span></a>
+        <a class="dl alt" id="dl-deb" href="#"><i data-lucide="terminal"></i><span>Linux (Ubuntu / Debian)<small>.deb</small></span></a>
+        <p id="dlnote" class="hint" hidden></p></div></div>
     <button id="out" class="alt wide"><i data-lucide="log-out"></i>Sign out</button>
   </section>
 
@@ -288,6 +294,14 @@
   <button id="dlgno" class="opt"><i data-lucide="x"></i>Cancel</button>
 </div></div>
 
+<div id="lksheet" class="ov" hidden><div class="sheet">
+  <h3>Link</h3>
+  <p id="lkurl" class="lkurl"></p>
+  <button id="lkopen" class="opt"><i data-lucide="external-link"></i>Open in browser</button>
+  <button id="lkcopy" class="opt"><i data-lucide="copy"></i>Copy link</button>
+  <button id="lkno" class="opt"><i data-lucide="x"></i>Cancel</button>
+</div></div>
+
 <div id="psheet" class="ov" hidden><div class="sheet">
   <div class="mem"><div class="av" id="pav"></div><div class="grow"><b id="pname"></b><small id="pphone"></small></div></div>
   <button id="pdm" class="opt"><i data-lucide="message-square"></i>Message in the app</button>
@@ -328,6 +342,7 @@
   <div id="etabs"><button type="button" data-t="emoji" class="on">Emoji</button><button type="button" data-t="stk">Stickers</button><button type="button" data-t="gif">GIF</button></div>
   <div id="egrid"></div>
   <div id="sgrid" hidden></div>
+  <button type="button" id="ssend" class="wide" hidden><i data-lucide="send"></i><span>Send sticker</span></button>
   <div id="ggrid" hidden>
     <div class="row"><input id="gq" type="search" placeholder="Search GIFs" autocomplete="off"><button type="button" id="gfile" class="alt"><i data-lucide="image"></i>From phone</button></div>
     <p id="gnote" class="hint"></p>
@@ -354,6 +369,7 @@
 
 <div id="viewer" class="ov" hidden><img id="vimg" alt="Photo"></div>
 <script type="module" src="nav.js"></script>
+<script type="module" src="native.js"></script>
 <script type="module" src="app.js"></script>
 <script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(function(){})</script>
 </body>

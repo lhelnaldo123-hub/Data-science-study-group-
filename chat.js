@@ -1,5 +1,6 @@
 // "Seen by" for the group chat, private chats, message selection (reply, copy, forward, delete), the person sheet, photos, voice notes and documents.
 import * as CFG from './firebase-config.js';
+import {notifyChat} from './notify.js';
 import {watchPresence, presenceText} from './presence.js';
 import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -39,6 +40,7 @@ const swept = new Set();              // expired messages already deleted from t
 const ms = t => t ? t.toMillis() : 0;
 const pid = uid => [me.uid, uid].sort().join('_');
 const clock = t => t ? t.toDate().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '';
+let dmAt = null;                      // time of the last message in each private chat, so only new ones notify
 const watching = () => !document.hidden && !$('tab-group').hidden && $('ginfo').hidden && $('dm').hidden;
 const icons = () => { if (window.lucide) lucide.createIcons(); };
 const FWD = '<div class="fwd"><i data-lucide="forward"></i>Forwarded</div>';
@@ -149,6 +151,12 @@ export function startChat(ctx) {
   if (gid) subs.push(onSnapshot(doc(db, 'groups', gid), s => { const d = s.data() || {}; gDis = +d.disap || 0; gLead = d.leaderUid || null; paintDis(); }, () => {}));
   subs.push(onSnapshot(query(collection(db, 'dms'), where('members', 'array-contains', me.uid)), s => {
     chats = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
+    const atOf = v => v && v.at && v.at.toMillis ? v.at.toMillis() : 0;
+    if (dmAt) s.docChanges().forEach(c => {          // a new private message from someone else: notify when you are not looking at that chat
+      const d = chats[c.doc.id];
+      if (d && d.by && d.by !== me.uid && atOf(d) > (dmAt[c.doc.id] || 0) && !(other && c.doc.id === pid(other) && watching())) notifyChat((d.nm && d.nm[d.by]) || 'New message', d.lt || 'New message', 'dm-' + c.doc.id);
+    });
+    dmAt = Object.fromEntries(Object.entries(chats).map(([k, v]) => [k, atOf(v)]));
     paintDots(); paintDmSeen(); markDm(); paintTyping(); paintDmHead();
   }, e => say(e.message, 1)));
 }
@@ -289,9 +297,41 @@ function paintSel() {
   $('selreact').hidden = !el1 || dead; $('qr').hidden = !el1 || dead;
   $('selinfo').hidden = !(el1 && !dead && el1.classList.contains('me'));
   $('selstar').hidden = dead;
+  if (sel.size) $('qr').style.top = ($('selbar').offsetHeight + 6) + 'px';
+  if (sel.size !== 1) clearPart();
   $('seledit').hidden = !(el1 && el1.classList.contains('me') && el1.querySelector('p') && !el1.querySelector('img.pic, .vn, .doc'));
   if (one) { const was = pins.some(p => p.id === [...sel][0]); $('selpin').innerHTML = `<i data-lucide="${was ? 'pin-off' : 'pin'}"></i>`; $('selpin').setAttribute('aria-label', was ? 'Unpin message' : 'Pin message'); icons(); }
 }
+// ---- copy only part of a message: select the message, tap a word in its text, drag the handles ----
+let part = '', partHint = false;
+function clearPart() {
+  part = '';
+  document.querySelectorAll('.m p.txsel').forEach(p => p.classList.remove('txsel'));
+  const g = window.getSelection && getSelection(); if (g && g.rangeCount) g.removeAllRanges();
+}
+function pointNode(x, y) {
+  if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); return r ? {n: r.startContainer, o: r.startOffset} : null; }
+  if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); return c ? {n: c.offsetNode, o: c.offset} : null; }
+  return null;
+}
+function pickWord(p, x, y) {
+  const c = pointNode(x, y); if (!c || c.n.nodeType !== 3 || !p.contains(c.n)) return false;
+  const t = c.n.textContent, w = /[\p{L}\p{N}_'’-]/u;
+  let s = Math.min(c.o, t.length), e = s;
+  if (!w.test(t[s] || '') && w.test(t[s - 1] || '')) { s--; e--; }       // tapped just after a word
+  while (s > 0 && w.test(t[s - 1])) s--;
+  while (e < t.length && w.test(t[e])) e++;
+  if (s === e) return false;
+  const r = document.createRange(); r.setStart(c.n, s); r.setEnd(c.n, e);
+  p.classList.add('txsel');
+  const g = getSelection(); g.removeAllRanges(); g.addRange(r); part = g.toString();
+  return true;
+}
+document.addEventListener('selectionchange', () => {
+  if (sel.size !== 1) return;
+  const el = ordered()[0], p = el && el.querySelector('p'), g = getSelection();
+  if (p && g && !g.isCollapsed && p.contains(g.anchorNode) && p.contains(g.focusNode)) part = g.toString();
+});
 function clearSel() { sel.clear(); selBox = null; paintSel(); }
 function pick(el, box) {
   if (selBox && selBox !== box) sel.clear();
@@ -305,14 +345,18 @@ const cancelLp = () => { if (lp) clearTimeout(lp.timer); lp = null; };
 function wire(box) {
   // press and hold a message to select it
   box.addEventListener('touchstart', e => {
-    const el = e.target.closest('.m[data-id]'); if (!el || e.target.closest('a')) return;
+    const el = e.target.closest('.m[data-id]'); if (!el || part) return;
+    const a = e.target.closest('a[href]');
+    if (a && sel.size) return;
     const t = e.touches[0];
     cancelLp();
     lp = {x: t.clientX, y: t.clientY, timer: setTimeout(() => {
       lp = null; lpAt = Date.now();
-      if (!el.classList.contains('sel')) pick(el, box);
       if (navigator.vibrate) navigator.vibrate(20);
-    }, 450)};
+      if (a) return openLink(a.href);
+      if (!el.classList.contains('sel')) pick(el, box);
+      if (!partHint && sel.size === 1 && textOf(el).length > 60) { partHint = true; say('Tap a word, then drag the handles to copy just part of it.'); }
+    }, a ? 500 : 450)};
   }, {passive: true});
   box.addEventListener('touchmove', e => {
     if (!lp) return; const t = e.touches[0];
@@ -323,13 +367,23 @@ function wire(box) {
   box.addEventListener('contextmenu', e => {
     const el = e.target.closest('.m[data-id]'); if (!el) return;
     e.preventDefault();
+    const a = e.target.closest('a[href]');
+    if (a && !sel.size) { if (Date.now() - lpAt > 800) openLink(a.href); lpAt = Date.now(); return; }
     if (Date.now() - lpAt > 800 && !el.classList.contains('sel')) pick(el, box);
   });
   // while selecting, a tap adds or removes a message; otherwise a tap on a name opens the person sheet
   box.addEventListener('click', e => {
     if (Date.now() - lpAt < 700) { e.preventDefault(); e.stopPropagation(); return; }
     const el = e.target.closest('.m[data-id]');
-    if (sel.size) { if (el) { e.preventDefault(); e.stopPropagation(); pick(el, box); } return; }
+    if (sel.size) {
+      if (el) {
+        e.preventDefault(); e.stopPropagation();
+        const p = e.target.closest('p');
+        if (sel.size === 1 && el.classList.contains('sel') && p && p.parentNode === el && !e.target.closest('a') && pickWord(p, e.clientX, e.clientY)) return;
+        pick(el, box);
+      }
+      return;
+    }
     const who = e.target.closest('.who');
     if (who) { e.stopPropagation(); openPerson(who.dataset.uid); }
   }, true);
@@ -342,6 +396,15 @@ $('selreply').onclick = () => {
   if (isG) document.dispatchEvent(new CustomEvent('msg-reply', {detail: id})); else startDmReply(id);
 };
 
+// ---- long-press a link: copy it or open it in the browser ----
+let lkUrl = '';
+function openLink(u) {
+  lkUrl = u; $('lkurl').textContent = u; $('lksheet').hidden = false;
+}
+$('lkopen').onclick = () => { $('lksheet').hidden = true; window.open(lkUrl, '_blank', 'noopener'); };
+$('lkcopy').onclick = async () => { $('lksheet').hidden = true; await copyText(lkUrl); say('Link copied.'); };
+$('lkno').onclick = () => { $('lksheet').hidden = true; };
+
 // copy
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); }
@@ -352,6 +415,7 @@ async function copyText(t) {
 }
 $('selcopy').onclick = async () => {
   const els = ordered(); if (!els.length) return;
+  if (els.length === 1 && part.trim()) { const t = part; await copyText(t); clearSel(); say('Copied.'); return; }
   const t = els.length === 1 ? label(els[0]) : els.map(el => {
     const w = el.classList.contains('me') ? 'You' : ((el.querySelector('.who') || {}).textContent || $('dmname').textContent);
     return w + ': ' + label(el);
@@ -744,6 +808,7 @@ $('sgrid').innerHTML = STICKERS.map(([e, t]) => `<button type="button" class="sk
 const showTab = t => {
   document.querySelectorAll('#etabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('egrid').hidden = t !== 'emoji'; $('sgrid').hidden = t !== 'stk'; $('ggrid').hidden = t !== 'gif';
+  if (t !== 'stk' && typeof clearStk === 'function') clearStk();
   if (t === 'gif' && !gifsLoaded) loadGifs('');
 };
 $('etabs').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.t); };
@@ -764,7 +829,14 @@ async function sendEmo(data) {
   try { to === 'group' ? await putGroup(data) : await putDm(to, data); }
   catch (err) { say(err.message, 1); }
 }
-$('sgrid').onclick = e => { const b = e.target.closest('.sk'); if (b) sendEmo({text: '', stk: b.dataset.s}); };
+let pickedStk = null;
+const clearStk = () => { pickedStk = null; document.querySelectorAll('#sgrid .sk.sel').forEach(x => x.classList.remove('sel')); $('ssend').hidden = true; };
+$('sgrid').onclick = e => {
+  const b = e.target.closest('.sk'); if (!b) return;
+  const was = b.classList.contains('sel'); clearStk();
+  if (!was) { b.classList.add('sel'); pickedStk = b.dataset.s; $('ssend').hidden = false; }
+};
+$('ssend').onclick = () => { if (!pickedStk) return; const d = pickedStk; clearStk(); sendEmo({text: '', stk: d}); };
 
 // GIFs: from your phone (small files only), or searched on Giphy when a key is set in firebase-config.js (GIPHY_KEY).
 const MAXGIF = 450 * 1024, GKEY = CFG.GIPHY_KEY || '';
@@ -808,7 +880,7 @@ $('qr').onclick = e => {
   const t = {id: el.dataset.id, box: selBox}; clearSel();
   if (b.dataset.e === 'more') { rTarget = t; $('rsheet').hidden = false; } else react(t.box, t.id, b.dataset.e);
 };
-['rsheet', 'esheet', 'epick'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === id) { $(id).hidden = true; if (id === 'rsheet') rTarget = null; if (id === 'esheet') eTarget = null; } }));
+['rsheet', 'esheet', 'epick', 'lksheet'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === id) { $(id).hidden = true; if (id === 'rsheet') rTarget = null; if (id === 'esheet') eTarget = null; } }));
 
 
 // ---- starred messages (saved in your account, so they follow you to other phones) ----
@@ -1080,3 +1152,19 @@ function sweep() {
   if (any) { paintSel(); onList(); }
 }
 setInterval(sweep, 15000);
+
+
+// ---- message boxes: Enter makes a new line on phones/tablets, sends on computers (Shift+Enter = new line) ----
+const touchOnly = () => matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
+[['text', 'send'], ['dmtext', 'dmsend']].forEach(([t, f]) => {
+  const box = $(t), form = $(f);
+  const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 120) + 'px'; };
+  box.addEventListener('input', grow);
+  box.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || touchOnly()) return;
+    e.preventDefault();
+    if (box.value.trim()) form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', {cancelable: true}));
+  });
+  form.addEventListener('submit', () => setTimeout(grow, 0));
+  grow();
+});

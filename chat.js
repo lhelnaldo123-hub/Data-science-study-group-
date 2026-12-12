@@ -1,5 +1,6 @@
 // "Seen by" for the group chat, private chats, message selection (reply, copy, forward, delete), the person sheet, photos, voice notes and documents.
 import * as CFG from './firebase-config.js';
+import {watchPresence, presenceText} from './presence.js';
 import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 // A missing element (for example an old index.html) gets a harmless stand-in, so one missing piece can never blank the whole app.
@@ -25,6 +26,7 @@ export function listData() {
   return {chats, last: live, reads, gid, me};
 }
 let subs = [], dmSub = null, other = null;
+let presSub = null, presT = 0, pres = null;   // online / last seen of the person in the open private chat
 let reads = {}, chats = {}, last = {}, marked = 0;
 let pins = [], pinAt = 0, found = [], fi = -1, newCount = 0;
 let stars = new Map(), typingG = {}, tAt = {g: 0, d: 0}, tTimer = 0;   // starred messages, who is typing in the group
@@ -59,6 +61,14 @@ export const docHtml = m => (m.doc && /^data:/.test(m.doc) && m.dn)
 // ---- link previews: first link in a text message. Title and picture come from the free microlink.io service and are remembered on this phone. ----
 const URLRE = /https?:\/\/[^\s<]*[^\s<.,;:!?)\]]/;
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u.slice(0, 40); } };
+// ---- *bold*, _italic_ and ~strike~ (like WhatsApp), plus clickable links. Links are never formatted. ----
+const FMT = [['*', 'b'], ['_', 'i'], ['~', 's']].map(([ch, tag]) => {
+  const x = '\\' + ch;
+  return [new RegExp('(^|[\\s(>])' + x + '([^\\s' + x + '](?:[^\\n' + x + ']*[^\\s' + x + '])?)' + x + '(?=$|[\\s.,;:!?)<])', 'g'), tag];
+});
+const URLALL = /(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])/g;
+const fmtText = h => FMT.reduce((s, [re, t]) => s.replace(re, (m, a, b) => a + '<' + t + '>' + b + '</' + t + '>'), h);
+export const rich = text => esc(text).split(URLALL).map((p, i) => i % 2 ? `<a href="${p}" target="_blank" rel="noopener">${p}</a>` : fmtText(p)).join('');
 export const lpHtml = m => { const u = m.text && (String(m.text).match(URLRE) || [])[0]; return u ? `<div class="lp" data-u="${esc(u)}"><span class="lh">${esc(hostOf(u))}</span></div>` : ''; };
 let lpc = {}; try { lpc = JSON.parse(localStorage.getItem('sg-lp') || '{}'); } catch (e) {}
 const lpBusy = new Set();
@@ -86,6 +96,7 @@ export const stkHtml = m => (typeof m.stk === 'string' && m.stk) ? (([e, t]) => 
 // ---- @mentions: "@Full Name" of a group member is highlighted (yours stands out) ----
 export const mentionHtml = html => {
   if (html.indexOf('@') < 0) return html;
+  html = html.replace(/(^|\s)(@everyone)(?=$|[\s.,;:!?])/gi, (x, sp, tag) => sp + '<span class="mn me">' + tag + '</span>');
   const mine = ((members.find(m => m.uid === (me && me.uid)) || {}).name || '').trim();
   [...new Set(members.map(m => String(m.name || '').trim()).filter(Boolean))].sort((a, b) => b.length - a.length).forEach(n => {
     const e = esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -192,18 +203,20 @@ export function paintDots() {
 }
 
 export function openDm(uid, info) {
-  if (!who(uid) && info) extra[uid] = info;
-  const w = who(uid); if (!w) return;
+  const isSelf = !!me && uid === me.uid;   // "You (notes)": a private chat with yourself
+  if (!isSelf && !who(uid) && info) extra[uid] = info;
+  const w = isSelf ? {name: 'You (notes)', phone: ''} : who(uid); if (!w) return;
   closeDm(); other = uid;
   $('dmname').textContent = w.name; paintDmHead(); $('dm').hidden = false; $('dmmsgs').innerHTML = ''; syncMic();
   paintTyping();
+  if (!isSelf) { presSub = watchPresence(uid, p => { pres = p; paintDmHead(); }); presT = setInterval(paintDmHead, 30000); }
   dmSub = onSnapshot(query(collection(db, 'dms', pid(uid), 'messages'), orderBy('createdAt'), limitToLast(100)), s => {
     let prev = 0;
     dmData = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
     $('dmmsgs').innerHTML = s.docs.map(d => {
       const m = d.data({serverTimestamps: 'estimate'}), mine = m.uid === me.uid, t = ms(m.createdAt), day = dayHtml(prev, t); if (t) prev = t;
       if (m.deleted === true) return day + `<div class="m ${mine ? 'me' : ''} del" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}"><span class="gone">🚫 This message was deleted</span><small>${clock(m.createdAt)}<span class="seen"></span></small></div>`;
-      return day + `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}" data-exp="${+m.exp || ''}">${m.fwd ? FWD : ''}${dq(m)}${stkHtml(m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${esc(m.text)}</p>` : ''}${lpHtml(m)}${rxHtml(d.id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${clock(m.createdAt)}<span class="seen"></span></small></div>`;
+      return day + `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${d.id}" data-uid="${esc(m.uid)}" data-at="${t}" data-exp="${+m.exp || ''}">${m.fwd ? FWD : ''}${dq(m)}${stkHtml(m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${rich(m.text)}</p>` : ''}${lpHtml(m)}${rxHtml(d.id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${clock(m.createdAt)}<span class="seen"></span></small></div>`;
     }).join('');
     applyHidden($('dmmsgs')); sweep(); paintSel(); hydrateLinks($('dmmsgs')); paintStars(); icons();
     paintDmSeen(); markDm(); $('dmmsgs').scrollTop = 1e9;
@@ -211,10 +224,10 @@ export function openDm(uid, info) {
 }
 
 const dq = m => m.replyTo && m.replyTo.mid ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
-function closeDm() { cancelRec(); clearSel(); DR = null; $('drbar').hidden = true; dmData = {}; if (dmSub) dmSub(); dmSub = null; other = null; $('dm').hidden = true; }
+function closeDm() { cancelRec(); clearSel(); DR = null; $('drbar').hidden = true; dmData = {}; if (dmSub) dmSub(); dmSub = null; if (presSub) presSub(); presSub = null; clearInterval(presT); presT = 0; pres = null; other = null; $('dm').hidden = true; }
 
 function paintDmSeen() {
-  if (!other) return;
+  if (!other || other === me.uid) return;
   const at = ms(((chats[pid(other)] || {}).seen || {})[other]);
   document.querySelectorAll('#dmmsgs .m.me').forEach(el => { const s = el.querySelector('.seen'); if (s) s.textContent = at >= +el.dataset.at ? ' ✓✓ Seen' : ' ✓'; });
 }
@@ -864,7 +877,7 @@ function typed(kind) {
     if (!gid) return; tAt.g = now;
     setDoc(doc(db, 'groups', gid, 'typing', me.uid), {at: serverTimestamp()}).catch(() => {});
   } else {
-    if (!other) return; const id = pid(other); if (!chats[id]) return; tAt.d = now;   // only in chats that already exist
+    if (!other || other === me.uid) return; const id = pid(other); if (!chats[id]) return; tAt.d = now;   // only in chats that already exist
     setDoc(doc(db, 'dms', id), {members: id.split('_'), typing: {[me.uid]: serverTimestamp()}}, {merge: true}).catch(() => {});
   }
 }
@@ -880,8 +893,9 @@ const mq = () => {
 function paintMent() {
   const q = gid && mq();
   const list = q ? members.filter(m => m.uid !== me.uid && !String(m.uid).startsWith('imp_') && String(m.name || '').toLowerCase().includes(q.q)).slice(0, 6) : [];
-  $('ment').hidden = !list.length;
-  $('ment').innerHTML = list.map(m => `<button type="button" data-n="${esc(m.name)}"><span class="av">${esc((m.name || '?').trim().charAt(0).toUpperCase())}</span>${esc(m.name)}</button>`).join('');
+  const ev = !!q && 'everyone'.startsWith(q.q);
+  $('ment').hidden = !list.length && !ev;
+  $('ment').innerHTML = (ev ? '<button type="button" data-n="everyone"><span class="av">👥</span>everyone</button>' : '') + list.map(m => `<button type="button" data-n="${esc(m.name)}"><span class="av">${esc((m.name || '?').trim().charAt(0).toUpperCase())}</span>${esc(m.name)}</button>`).join('');
 }
 $('text').addEventListener('input', paintMent);
 $('text').addEventListener('click', paintMent);
@@ -1027,7 +1041,8 @@ export const expField = (to = 'group') => { const d = disapOf(to); return d > 0 
 function paintDis() { $('gdist').textContent = 'Disappearing messages: ' + dLab(gDis); }
 function paintDmHead() {
   if (!other) return;
-  const w = who(other) || {}, d = disapOf(other), b = (w.phone ? w.phone + ' · ' : '') + (d ? '⏳ ' + dLab(d) + ' · ' : '') + 'tap for options';
+  const mineChat = other === me.uid, w = who(other) || {}, d = disapOf(other), pt = mineChat ? '' : presenceText(pres);
+  const b = (pt ? pt + ' · ' : '') + (!mineChat && w.phone ? w.phone + ' · ' : '') + (d ? '⏳ ' + dLab(d) + ' · ' : '') + (mineChat ? 'Message yourself · only you can see this' : 'tap for options');
   $('dmsub').dataset.base = b; if (!typingOf(other)) $('dmsub').textContent = b;
 }
 let dTo = null;

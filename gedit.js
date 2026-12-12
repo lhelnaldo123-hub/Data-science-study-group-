@@ -41,6 +41,8 @@ export function paintGroupEdit(ctx) {
 
   open.hidden = !canEdit;
   row.hidden = true;
+  const sec = open.closest('.acc-body');   // hide the whole "Name and icon" section for people who cannot edit
+  if (sec) { sec.hidden = true; const hd = sec.previousElementSibling; if (hd) { hd.hidden = !canEdit; hd.classList.remove('open'); } }
   if (!canEdit) return;
 
   const preview = () => { $('gprev').innerHTML = iconHtml(icon, esc); refreshIcons(); };

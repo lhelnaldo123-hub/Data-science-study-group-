@@ -103,16 +103,31 @@ document.addEventListener('click', async e => {
 });
 
 // ---------- install the app (Settings) ----------
+import('./firebase-config.js').then(m => { window.__repo = m.GITHUB_REPO || ''; paintInstall(); }).catch(() => {});
 const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 function paintInstall() {
   const b = $('instbox'); if (!b) return;
-  if (standalone()) { b.hidden = true; return; }
+  if (standalone() || document.documentElement.classList.contains('native') || window.sgDesktop) { b.hidden = true; return; }
   const ip = window.__ip, ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   b.hidden = false;
   $('insthint').textContent = ip ? 'Add Study Groups to your home screen so it opens like an app.'
     : ios ? 'On iPhone: tap the Share button, then Add to Home Screen.'
     : 'In Chrome: tap the menu (three dots), then Install app or Add to Home screen.';
   $('instbtn').hidden = !ip;
+  paintDownloads();
+}
+function paintDownloads() {
+  const box = $('dlbox'); if (!box) return;
+  const repo = window.__repo || '', ok = /^[\w.-]+\/[\w.-]+$/.test(repo) && repo !== 'OWNER/REPO';
+  box.hidden = false;
+  const base = 'https://github.com/' + repo + '/releases/latest/download/';
+  [['apk', 'StudyGroups.apk'], ['exe', 'StudyGroups-Setup.exe'], ['img', 'StudyGroups.AppImage'], ['deb', 'StudyGroups.deb']].forEach(([k, f]) => {
+    const a = $('dl-' + k); a.href = ok ? base + f : '#'; a.classList.toggle('off', !ok);
+    if (ok) a.setAttribute('download', f);
+  });
+  const ua = navigator.userAgent, mine = /android/i.test(ua) ? 'apk' : /windows/i.test(ua) ? 'exe' : /linux|x11/i.test(ua) ? 'img' : '';
+  if (mine) { const a = $('dl-' + mine); a.classList.add('mine'); box.insertBefore(a, box.querySelector('.dl')); }
+  $('dlnote').hidden = ok; $('dlnote').textContent = ok ? '' : 'Admin: set GITHUB_REPO in firebase-config.js so these buttons work.';
 }
 if ($('instbtn')) $('instbtn').onclick = async () => {
   const ip = window.__ip; if (!ip) return;

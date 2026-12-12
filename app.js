@@ -17,6 +17,7 @@ import {paintMoveTools} from './people.js';
 import {paintDashboard} from './dash.js';
 import {paintGroupEdit, iconHtml, adminEditHtml, wireAdminEdit} from './gedit.js';
 import {startAnnouncements, stopAnnouncements, showMeeting, stopMeeting} from './extras.js';
+import {startBoard, stopBoard, cardHtml, cardText} from './board.js';
 
 const app = initializeApp(cfg), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
@@ -61,7 +62,7 @@ $('theme').onchange = () => { applyTheme($('theme').value); try { localStorage.s
 onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
-  stopPresence(); stopChat(); stopList(); stopStatus(); stopAnnouncements(); stopMeeting(); stopGroupKit(); lastPhone = undefined;
+  stopPresence(); stopChat(); stopList(); stopStatus(); stopAnnouncements(); stopMeeting(); stopGroupKit(); stopBoard(); lastPhone = undefined;
   if (!u) { $('newpw').hidden = true; return; }
   const em = u.email.toLowerCase();
   let cand = em === SUPER;
@@ -191,11 +192,11 @@ const msgHtml = (id, m) => {
   if (m.deleted === true) return `<div class="m ${mine ? 'me' : ''} del" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}<span class="gone">🚫 This message was deleted</span><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
   const q = m.replyTo ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
   const f = m.fwd ? '<div class="fwd"><i data-lucide="forward"></i>Forwarded</div>' : '';
-  return `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${id}" data-uid="${esc(m.uid)}" data-exp="${+m.exp || ''}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${stkHtml(m)}${pollHtml(id, m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${mentionHtml(rich(m.text))}</p>` : ''}${lpHtml(m)}${rxHtml(id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
+  return `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${id}" data-uid="${esc(m.uid)}" data-exp="${+m.exp || ''}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${stkHtml(m)}${pollHtml(id, m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${cardHtml(m.text, esc) || (m.text ? `<p>${mentionHtml(rich(m.text))}</p>` : '')}${lpHtml(m)}${rxHtml(id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
 };
 function startReply(id) {
   const m = M[id]; if (!m) return;
-  R = {mid: id, name: m.name, text: String(m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : m.poll ? '📊 ' + m.poll.q : '')).slice(0, 120)};
+  R = {mid: id, name: m.name, text: String(cardText(m.text) || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + m.dn : m.poll ? '📊 ' + m.poll.q : '')).slice(0, 120)};
   $('rname').textContent = m.uid === me.uid ? 'You' : m.name; $('rtext').textContent = R.text;
   $('rbar').hidden = false; $('text').focus();
 }
@@ -232,7 +233,7 @@ async function showGroup() {
   ['gbar', 'msgs', 'send'].forEach(i => $(i).hidden = !has);
   $('empty').hidden = has; $('linkrow').hidden = true; $('descrow').hidden = true; stopReply(); $('ginfo').hidden = true;
   if (unsub) { unsub(); unsub = null; }
-  stopChat(); stopMeeting(); stopGroupKit(); delete box.dataset.ready;
+  stopChat(); stopMeeting(); stopGroupKit(); stopBoard(); delete box.dataset.ready;
   const self = {name: (profile && profile.name) || '', phone: (profile && profile.phone) || ''};
   startStatus({db, me, gid: has ? profile.groupId : null, say, esc, name: self.name});
   if (!has) {
@@ -280,6 +281,7 @@ async function showGroup() {
   });
   showMeeting({db, me, gid: profile.groupId, groupName: g.name, canEdit: isAdmin || g.leaderUid === me.uid, say, esc, name: profile.name});
   showGroupKit({db, me, gid: profile.groupId, members: g.members, canEdit: isAdmin || g.leaderUid === me.uid, say, esc, name: profile.name});
+  startBoard({db, me, gid: profile.groupId, members: g.members, canEdit: isAdmin || g.leaderUid === me.uid, isAdmin, say, esc, name: profile.name, groupName: g.name, expiry: expField});
   lucide.createIcons();
   startChat({db, me, gid: profile.groupId, members: g.members, people, say, esc, self, isAdmin});
   paintDots();

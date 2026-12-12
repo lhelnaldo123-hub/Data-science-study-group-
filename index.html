@@ -70,6 +70,7 @@
       <button id="cback" class="ic" aria-label="Back to chats"><i data-lucide="arrow-left"></i></button>
       <div class="av" id="gav"><i data-lucide="users"></i></div>
       <div id="ghead" class="grow" role="button" tabindex="0"><b id="gname"></b><small id="gsub"></small></div>
+      <button id="gboard" class="ic" aria-label="Quizzes, notices and timetable"><i data-lucide="clipboard-list"></i></button>
       <button id="gsearch" class="ic" aria-label="Search messages"><i data-lucide="search"></i></button>
       <a id="jitsi" class="ic" aria-label="Start video meeting" target="_blank" rel="noopener"><i data-lucide="video"></i></a>
     </header>
@@ -162,6 +163,13 @@
     <p class="hint">If you turn this off, you will not see other people's online status either.</p>
     <h3>Theme</h3>
     <label><select id="theme"><option value="auto">Match my phone</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <h3>Chat wallpaper</h3>
+    <div id="wpprev"><div class="m">Hi! Are we studying tonight?</div><div class="m me">Yes, see you at 8pm</div></div>
+    <div id="wpgrid"></div>
+    <label class="chk"><input type="checkbox" id="wpdoodle"> Add a light pattern</label>
+    <label id="wpdimrow" hidden>Dim my photo<input type="range" id="wpdim" min="0" max="70" value="20"></label>
+    <div class="row"><button type="button" id="wpphoto" class="alt grow"><i data-lucide="image"></i>My photo</button><button type="button" id="wpreset" class="alt grow">Reset</button></div>
+    <input type="file" id="wpfile" accept="image/*" hidden>
     <div id="instbox" hidden><h3>Install the app</h3><p id="insthint" class="hint"></p><button id="instbtn" class="wide" hidden><i data-lucide="download"></i>Install app</button></div>
     <button id="out" class="alt wide"><i data-lucide="log-out"></i>Sign out</button>
   </section>
@@ -234,6 +242,7 @@
 
 <div id="rowsheet" class="ov" hidden><div class="sheet">
   <h3 id="rowname"></h3>
+  <button id="rowpin" class="opt"><i data-lucide="pin"></i><span>Pin chat</span></button>
   <button id="rowarch" class="opt"><i data-lucide="archive"></i><span>Archive chat</span></button>
   <button id="rowno" class="opt"><i data-lucide="x"></i>Cancel</button>
 </div></div>
@@ -296,6 +305,8 @@
     <button type="button" id="agal" class="tile"><span class="disc c2"><i data-lucide="image"></i></span>Gallery</button>
     <button type="button" id="adoc" class="tile"><span class="disc c3"><i data-lucide="file-text"></i></span>Document</button>
     <button type="button" id="apoll" class="tile"><span class="disc c4"><i data-lucide="list-checks"></i></span>Poll</button>
+    <button type="button" id="aquiz" class="tile" hidden><span class="disc c5"><i data-lucide="graduation-cap"></i></span>Quiz</button>
+    <button type="button" id="anotice" class="tile" hidden><span class="disc c6"><i data-lucide="megaphone"></i></span>Notice</button>
   </div>
 </div></div>
 

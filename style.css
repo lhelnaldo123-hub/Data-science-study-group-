@@ -497,3 +497,9 @@ div.bopt.no{border-color:var(--bad);background:rgba(192,57,43,.12)}
 /* hide the little scrollbar line inside the message boxes */
 #send textarea,#dmsend textarea{scrollbar-width:none;-ms-overflow-style:none}
 #send textarea::-webkit-scrollbar,#dmsend textarea::-webkit-scrollbar{display:none;width:0}
+
+/* admin: waiting people */
+#wlist .wp{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+#wlist .wp input{width:auto;margin:4px 0 0;flex:none}
+#wlist .wp small{line-height:1.5}
+#ngbox{background:var(--card);border-radius:12px;padding:4px 12px 12px;margin-top:10px}

@@ -494,3 +494,6 @@ div.bopt.no{border-color:var(--bad);background:rgba(192,57,43,.12)}
 #dlbox .dl.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}
 #dlbox .dl.mine{box-shadow:0 0 0 3px rgba(15,118,110,.35)}
 #dlbox .dl.off{opacity:.5;pointer-events:none}
+/* hide the little scrollbar line inside the message boxes */
+#send textarea,#dmsend textarea{scrollbar-width:none;-ms-overflow-style:none}
+#send textarea::-webkit-scrollbar,#dmsend textarea::-webkit-scrollbar{display:none;width:0}

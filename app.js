@@ -1,6 +1,6 @@
 import {firebaseConfig as cfg, ADMIN_EMAIL, MIN_SIZE, MAX_SIZE} from './firebase-config.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField, rich} from './chat.js';
@@ -15,12 +15,18 @@ import {initList, stopList, paintList} from './chatlist.js';
 import {startStatus, stopStatus} from './status.js';
 import {showGroupKit, stopGroupKit} from './groupkit.js';
 import {paintMoveTools} from './people.js';
+import {paintWaiting} from './newgroup.js';
 import {paintDashboard} from './dash.js';
 import {paintGroupEdit, iconHtml, adminEditHtml, wireAdminEdit} from './gedit.js';
 import {startAnnouncements, stopAnnouncements, showMeeting, stopMeeting} from './extras.js';
 import {startBoard, stopBoard, cardHtml, cardText} from './board.js';
 
-const app = initializeApp(cfg), auth = getAuth(app);
+const app = initializeApp(cfg);
+// In the Android app there is no Google pop-up login, so skip loading Google's helper script (it was the "api.js did not load" message).
+const isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+let auth;
+try { auth = isNativeApp ? initializeAuth(app, {persistence: [indexedDBLocalPersistence, browserLocalPersistence]}) : getAuth(app); }
+catch (e) { auth = getAuth(app); }
 // Keep a copy of messages on the phone: reopening the app then only reads what is new (far fewer reads, saves the free limit).
 let db;
 try { db = initializeFirestore(app, {localCache: persistentLocalCache({tabManager: persistentMultipleTabManager()})}); }
@@ -55,6 +61,7 @@ const cred = fn => async () => {
 };
 $('signin').onclick = cred(signInWithEmailAndPassword);
 $('signup').onclick = cred(createUserWithEmailAndPassword);
+if (isNativeApp && $('google')) $('google').hidden = true;
 $('google').onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { say(e.code.replace('auth/', '').replace(/-/g, ' '), 1); } };
 $('out').onclick = () => signOut(auth);
 
@@ -349,6 +356,7 @@ async function loadAdmin() {
   wireAdminEdit({db, say, reload: loadAdmin});
   await paintLogins({db, esc});
   paintMoveTools({db, say, esc, U, Gs, MAX_SIZE, reload: loadAdmin});
+  paintWaiting({db, say, esc, U, Gs, MAX_SIZE, MIN_SIZE, reload: loadAdmin});
   paintDashboard({db, U, Gs, esc, MAX_SIZE, MIN_SIZE});
   if (me.email.toLowerCase() === SUPER) {
     const ad = (await getDocs(collection(db, 'admins'))).docs;

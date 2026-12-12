@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get the Study Groups app</title>
+<style>
+:root{--bg:#f4f6f1;--card:#fff;--ink:#14231f;--mut:#5d6b66;--pri:#0f766e}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1514;--card:#17211f;--ink:#e8f0ee;--mut:#98a8a3}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:20px}
+main{max-width:520px;margin:0 auto}h1{margin:.2em 0}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:14px 0}
+.card h2{margin:0 0 4px;font-size:1.1rem}.card p{margin:4px 0 12px;color:var(--mut);font-size:.92rem}
+a.b{display:block;text-align:center;background:var(--pri);color:#fff;text-decoration:none;font-weight:600;padding:13px;border-radius:10px;margin-top:8px}
+a.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+</style></head><body><main>
+<h1>Study Groups app</h1>
+<p style="color:var(--mut)">Get your messages and notifications even when the app is closed.</p>
+<div class="card"><h2>Android</h2>
+<p>Download, open the file and allow "Install unknown apps" if your phone asks. To keep hearing the class when you leave the app, also install the free Jitsi Meet app: video calls then open in it.</p>
+<a class="b" id="apk" href="#">Download for Android (.apk)</a></div>
+<div class="card"><h2>Windows</h2>
+<p>Run the installer. If Windows shows a blue warning, tap "More info" then "Run anyway". The app stays in the tray when you close the window.</p>
+<a class="b" id="exe" href="#">Download for Windows (.exe)</a></div>
+<div class="card"><h2>Linux</h2>
+<p>AppImage: make it runnable (chmod +x StudyGroups.AppImage) and open it. Ubuntu / Debian: sudo apt install ./StudyGroups.deb</p>
+<a class="b" id="img" href="#">Download AppImage</a><a class="b alt" id="deb" href="#">Download .deb</a></div>
+</main>
+<script type="module">
+// Put your GitHub name and repository here once, for example 'aaronaddo/study-group-builds'
+import('./firebase-config.js').then(m => { REPO = m.GITHUB_REPO; paint(); });
+let REPO = 'OWNER/REPO';
+function paint(){ const base = 'https://github.com/' + REPO + '/releases/latest/download/';
+[['apk','StudyGroups.apk'],['exe','StudyGroups-Setup.exe'],['img','StudyGroups.AppImage'],['deb','StudyGroups.deb']].forEach(([id,f]) => { document.getElementById(id).href = base + f; }); }
+</script></body></html>

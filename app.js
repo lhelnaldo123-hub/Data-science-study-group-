@@ -53,11 +53,19 @@ document.addEventListener('open-group', () => go('group'));
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 
 // ---- sign in / out ----
+const AUTH_HELP = {
+  'auth/invalid-credential': 'Wrong details. Sign in the way you joined: form = WhatsApp number, email = that email, Google = Continue with Google.',
+  'auth/email-already-in-use': 'You already have an account. Tap Sign in.',
+  'auth/invalid-email': 'Type a full email address or WhatsApp number.',
+  'auth/weak-password': 'Use a password of 6 or more characters.'
+};
+const authError = e => AUTH_HELP[e.code] || String(e.code || e.message).replace('auth/', '').replace(/-/g, ' ');
+const isPhoneLogin = email => String(email || '').endsWith('@phone.studygroup.app');
 const cred = fn => async () => {
-  try { const v = $('email').value.trim();
-    const r = await fn(auth, fn === signInWithEmailAndPassword ? loginName(v) : v, $('pass').value);
-    if (fn === createUserWithEmailAndPassword && r && r.user) sendEmailVerification(r.user).catch(() => {}); }
-  catch (e) { say(e.code.replace('auth/', '').replace(/-/g, ' '), 1); }
+  try {
+    const r = await fn(auth, loginName($('email').value.trim()), $('pass').value);   // a number works for both buttons
+    if (fn === createUserWithEmailAndPassword && r && r.user && !isPhoneLogin(r.user.email)) sendEmailVerification(r.user).catch(() => {});
+  } catch (e) { say(authError(e), 1); }
 };
 $('signin').onclick = cred(signInWithEmailAndPassword);
 $('signup').onclick = cred(createUserWithEmailAndPassword);
@@ -86,13 +94,17 @@ onAuthStateChanged(auth, async u => {
   }
   document.querySelector('[data-tab=admin]').hidden = !isAdmin;
   $('addadm').hidden = em !== SUPER;
-  await loadProfile();
-  if (profile && pendingJoin()) { if (profile.groupId) clearJoin(); else if (profile.name && await joinInvite()) await loadProfile(); }
+  let failed = null;
+  try {
+    await loadProfile();
+    if (profile && pendingJoin()) { if (profile.groupId) clearJoin(); else if (profile.name && await joinInvite()) await loadProfile(); }
+  } catch (e) { failed = e; console.error('load', e); }   // never leave a blank screen
   startPresence({db, me});
   askNewPassword({db, auth, say}, profile);
   initList({db, me, say, esc, go, getProfile: () => profile});
   startAnnouncements({db, me, isAdmin, say, esc});
-  go(profile && (profile.groupId || hasPrefs(profile)) ? 'chats' : 'prof');
+  go(failed || (profile && (profile.groupId || hasPrefs(profile))) ? 'chats' : 'prof');
+  if (failed) say('Could not load your account: ' + (failed.code || failed.message) + '. Check your internet and reopen the app.', 1);
   if (isAdmin) loadAdmin();
 });
 
@@ -121,7 +133,8 @@ async function loadProfile() {
   profile = s.exists() ? s.data() : null;
   const p = profile || {};
   syncPhone(p);
-  $('name').value = p.name || ''; $('phone').value = p.phone || '';
+  $('name').value = p.name || '';
+  $('phone').value = p.phone || (isPhoneLogin(me.email) ? '0' + key(me.email.split('@')[0]) : '');
   editingPrefs = false;
   $('level').value = 'Beginner'; $('lead').value = 'Maybe'; setPicked('days'); setPicked('times');
   $('ptitle').textContent = hasPrefs(p) ? 'Settings' : 'Welcome! Tell us when you are free';

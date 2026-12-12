@@ -68,7 +68,7 @@ const FMT = [['*', 'b'], ['_', 'i'], ['~', 's']].map(([ch, tag]) => {
 });
 const URLALL = /(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])/g;
 const fmtText = h => FMT.reduce((s, [re, t]) => s.replace(re, (m, a, b) => a + '<' + t + '>' + b + '</' + t + '>'), h);
-export const rich = text => esc(text).split(URLALL).map((p, i) => i % 2 ? `<a href="${p}" target="_blank" rel="noopener">${p}</a>` : fmtText(p)).join('');
+export const rich = text => esc(String(text == null ? '' : text).replace(/\s*\u27E6[qnt](?::[A-Za-z0-9]{10,40})?\u27E7\s*$/, '')).split(URLALL).map((p, i) => i % 2 ? `<a href="${p}" target="_blank" rel="noopener">${p}</a>` : fmtText(p)).join('');
 export const lpHtml = m => { const u = m.text && (String(m.text).match(URLRE) || [])[0]; return u ? `<div class="lp" data-u="${esc(u)}"><span class="lh">${esc(hostOf(u))}</span></div>` : ''; };
 let lpc = {}; try { lpc = JSON.parse(localStorage.getItem('sg-lp') || '{}'); } catch (e) {}
 const lpBusy = new Set();

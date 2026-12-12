@@ -2,6 +2,10 @@
 // The "+" button saves a contact (name + number) and opens a private chat when they are on the app.
 import {doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {onChange, setPeople, listData, openDm, typingOf} from './chat.js';
+import {iconHtml} from './gedit.js';
+import {cardText} from './board.js';
+import './picview.js';
+import './wallpaper.js';
 
 const $ = id => document.getElementById(id);
 const key = p => String(p || '').replace(/\D/g, '').slice(-9);
@@ -9,6 +13,12 @@ const waUrl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWit
 const ms = t => t && t.toMillis ? t.toMillis() : 0;
 
 let ctx = null, contacts = [], unsub = null, unsubA = null, arch = new Set(), showArch = false;
+
+// ---- pinned chats: kept on this phone (up to 3), shown at the top of the list ----
+const MAXPIN = 3;
+const pinKey = () => 'sg-pinchats-' + (ctx ? ctx.me.uid : '');
+const readPins = () => { try { return JSON.parse(localStorage.getItem(pinKey()) || '[]').filter(x => typeof x === 'string'); } catch (e) { return []; } };
+const writePins = a => { try { localStorage.setItem(pinKey(), JSON.stringify(a.slice(0, MAXPIN))); } catch (e) {} };
 
 export function initList(c) {
   stopList(); ctx = c;
@@ -28,7 +38,7 @@ const when = t => {
   if (diff === 1) return 'Yesterday';
   return d.toLocaleDateString([], {day: 'numeric', month: 'short'});
 };
-const label = m => m.deleted === true ? '🚫 This message was deleted' : m.text || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + (m.dn || 'Document') : m.poll ? '📊 ' + (m.poll.q || 'Poll') : '');
+const label = m => m.deleted === true ? '🚫 This message was deleted' : cardText(m.text) || (m.stk ? '🙂 Sticker' : m.img ? '📷 Photo' : m.aud ? '🎤 Voice message' : m.doc ? '📄 ' + (m.dn || 'Document') : m.poll ? '📊 ' + (m.poll.q || 'Poll') : '');
 
 export function paintList() {
   if (!ctx) return;
@@ -58,7 +68,10 @@ export function paintList() {
   }
   rows.sort((a, b) => b.at - a.at);
   const aKey = r => r.open === 'group' ? 'group' : r.open.startsWith('dm:') ? r.open.slice(3) : null;
-  const active = rows.filter(r => !arch.has(aKey(r))), archived = rows.filter(r => arch.has(aKey(r)));
+  const pins = readPins();
+  rows.forEach(r => { r.pin = pins.includes(aKey(r)); });
+  const active = rows.filter(r => !arch.has(aKey(r))).sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || b.at - a.at);
+  const archived = rows.filter(r => arch.has(aKey(r)));
 
   // contacts with no chat yet
   const talking = new Set(rows.map(r => r.open)), cRows = [];
@@ -74,9 +87,9 @@ export function paintList() {
   else all = [selfRow, ...(archived.length ? [{open: 'arch', arch: 1, name: 'Archived', phone: '', text: archived.length + (archived.length === 1 ? ' chat' : ' chats'), at: 0, unread: archived.reduce((n, r) => n + r.unread, 0)}] : []), ...active, ...cRows];
   const list = all.filter(r => !q ? true : (!r.arch && !r.back && (r.name + ' ' + r.phone).toLowerCase().includes(q)));
   $('clist').innerHTML = list.length ? list.map(r => `<button type="button" class="crow${r.unread ? ' new' : ''}" data-open="${esc(r.open)}">
-      <span class="av">${r.group ? '<i data-lucide="users"></i>' : r.self ? '<i data-lucide="bookmark"></i>' : r.arch ? '<i data-lucide="archive"></i>' : r.back ? '<i data-lucide="arrow-left"></i>' : esc((r.name || '?').trim().charAt(0).toUpperCase())}</span>
+      <span class="av">${r.group ? iconHtml($('gname').dataset.icon || '', esc) : r.self ? '<i data-lucide="bookmark"></i>' : r.arch ? '<i data-lucide="archive"></i>' : r.back ? '<i data-lucide="arrow-left"></i>' : esc((r.name || '?').trim().charAt(0).toUpperCase())}</span>
       <span class="cmid"><b>${esc(r.name)}</b><small>${esc(r.text)}</small></span>
-      <span class="cside"><time>${when(r.at ? {toMillis: () => r.at} : null)}</time><span class="bd">${r.ment ? '<i class="cbadge at">@</i>' : ''}${r.unread ? `<i class="cbadge">${r.unread > 99 ? '99+' : r.unread}</i>` : ''}</span></span></button>`).join('')
+      <span class="cside"><time>${when(r.at ? {toMillis: () => r.at} : null)}</time><span class="bd">${r.pin ? '<i data-lucide="pin" class="cpin"></i>' : ''}${r.ment ? '<i class="cbadge at">@</i>' : ''}${r.unread ? `<i class="cbadge">${r.unread > 99 ? '99+' : r.unread}</i>` : ''}</span></span></button>`).join('')
     : `<p class="hint cempty">${q ? 'No chats match your search.' : 'No chats yet. Tap + to add a contact and start a private chat.'}</p>`;
   if (window.lucide) lucide.createIcons();
 }
@@ -93,6 +106,8 @@ const rowOf = e => {
 function openRowSheet(r) {
   rowK = r.k; $('rowname').textContent = r.name;
   $('rowarch').querySelector('span').textContent = arch.has(r.k) ? 'Unarchive chat' : 'Archive chat';
+  $('rowpin').hidden = arch.has(r.k);   // archived chats cannot be pinned
+  $('rowpin').querySelector('span').textContent = readPins().includes(r.k) ? 'Unpin chat' : 'Pin chat';
   $('rowsheet').hidden = false; if (window.lucide) lucide.createIcons();
 }
 $('clist').addEventListener('pointerdown', e => {
@@ -105,8 +120,16 @@ $('clist').addEventListener('contextmenu', e => { const r = rowOf(e); if (r) { e
 $('rowarch').onclick = async () => {
   $('rowsheet').hidden = true; if (!ctx || !rowK) return;
   const ref = doc(ctx.db, 'users', ctx.me.uid, 'archive', rowK);
-  try { if (arch.has(rowK)) { await deleteDoc(ref); ctx.say('Moved back to chats.'); } else { await setDoc(ref, {at: Date.now()}); ctx.say('Chat archived.'); } }
+  try { if (arch.has(rowK)) { await deleteDoc(ref); ctx.say('Moved back to chats.'); } else { writePins(readPins().filter(x => x !== rowK)); await setDoc(ref, {at: Date.now()}); ctx.say('Chat archived.'); } }
   catch (err) { ctx.say(err.message, 1); }
+};
+$('rowpin').onclick = () => {
+  $('rowsheet').hidden = true; if (!ctx || !rowK) return;
+  const p = readPins();
+  if (p.includes(rowK)) { writePins(p.filter(x => x !== rowK)); ctx.say('Chat unpinned.'); }
+  else if (p.length >= MAXPIN) return ctx.say('You can pin up to ' + MAXPIN + ' chats. Unpin one first.', 1);
+  else { writePins([rowK, ...p]); ctx.say('Chat pinned.'); }
+  paintList();
 };
 $('rowno').onclick = () => $('rowsheet').hidden = true;
 $('rowsheet').addEventListener('click', e => { if (e.target.id === 'rowsheet') $('rowsheet').hidden = true; });

@@ -394,3 +394,16 @@ select{width:100%}
 #gemoji{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:2px;margin:8px 0}
 #gemoji button{background:transparent;padding:6px;font-size:1.6rem;line-height:1}
 #gbar .av,#iname{font-size:1.3rem}
+
+.ps{color:#1faa59;font-weight:600}
+label.chk{display:flex;align-items:center;gap:10px;margin:6px 0}
+label.chk input{width:auto;margin:0}
+#ment button small{margin-left:6px;opacity:.7}
+
+/* collapsible sections */
+.acc-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 0;padding:14px;background:var(--card);border-radius:12px;cursor:pointer;-webkit-user-select:none;user-select:none}
+.acc-h::after{content:'';flex:none;width:9px;height:9px;margin-right:4px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);transition:transform .2s}
+.acc-h.open::after{transform:rotate(-135deg)}
+.acc-h:focus-visible{outline:2px solid var(--pri)}
+.acc-body{padding-top:6px}
+.acc-body[hidden],.acc-h[hidden]{display:none}

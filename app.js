@@ -3,7 +3,9 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField} from './chat.js';
+import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField, rich} from './chat.js';
+import {startPresence, stopPresence, presenceText, lookPresence} from './presence.js';
+import {accordion} from './accordion.js';
 
 import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
@@ -59,7 +61,7 @@ $('theme').onchange = () => { applyTheme($('theme').value); try { localStorage.s
 onAuthStateChanged(auth, async u => {
   me = u; $('auth').hidden = !!u; $('shell').hidden = !u;
   if (unsub) { unsub(); unsub = null; }
-  stopChat(); stopList(); stopStatus(); stopAnnouncements(); stopMeeting(); stopGroupKit(); lastPhone = undefined;
+  stopPresence(); stopChat(); stopList(); stopStatus(); stopAnnouncements(); stopMeeting(); stopGroupKit(); lastPhone = undefined;
   if (!u) { $('newpw').hidden = true; return; }
   const em = u.email.toLowerCase();
   let cand = em === SUPER;
@@ -72,6 +74,8 @@ onAuthStateChanged(auth, async u => {
   document.querySelector('[data-tab=admin]').hidden = !isAdmin;
   $('addadm').hidden = em !== SUPER;
   await loadProfile();
+  if (profile && pendingJoin()) { if (profile.groupId) clearJoin(); else if (profile.name && await joinInvite()) await loadProfile(); }
+  startPresence({db, me});
   askNewPassword({db, auth, say}, profile);
   initList({db, me, say, esc, go, getProfile: () => profile});
   startAnnouncements({db, me, isAdmin, say, esc});
@@ -123,12 +127,36 @@ $('prof').onsubmit = async e => {
     await setDoc(doc(db, 'users', me.uid), data, {merge: true});
     say(saving ? 'Preferences saved.' : 'Profile saved.');
     await loadProfile();
-    if (!profile.groupId && hasPrefs(profile)) {
-      await autoJoin(); await loadProfile();
-      if (profile.groupId) { say('Welcome! You are in your group.'); go('chats'); }
-    }
+    let joined = false;
+    if (!profile.groupId && profile.name && pendingJoin()) { joined = await joinInvite(); if (joined) await loadProfile(); }
+    if (!profile.groupId && hasPrefs(profile)) { await autoJoin(); await loadProfile(); joined = !!profile.groupId; }
+    if (joined && profile.groupId) { say('Welcome! You are in your group.'); go('chats'); }
   } catch (err) { say(err.message, 1); }
 };
+
+// ---- invite link: opening ?join=<groupId> puts you in that group after you sign up ----
+const JK = 'sg-join';
+try {
+  const j = new URLSearchParams(location.search).get('join');
+  if (j && /^[A-Za-z0-9]{10,40}$/.test(j)) localStorage.setItem(JK, j);
+  if (j) history.replaceState(null, '', location.pathname + location.hash);
+} catch (e) {}
+const pendingJoin = () => { try { return localStorage.getItem(JK) || ''; } catch (e) { return ''; } };
+const clearJoin = () => { try { localStorage.removeItem(JK); } catch (e) {} };
+async function joinInvite() {
+  const gid = pendingJoin();
+  if (!gid || !profile || profile.groupId || !profile.name) return false;
+  try {
+    const o = await getDoc(doc(db, 'open', gid));
+    if (!o.exists()) { clearJoin(); say('That invite link is not valid any more.', 1); return false; }
+    if ((o.data().n || 0) >= MAX_SIZE) { clearJoin(); say('That group is full, so we will find you another one.', 1); return false; }
+    const m = {uid: me.uid, name: profile.name, phone: profile.phone || ''}, b = writeBatch(db);
+    b.update(doc(db, 'groups', gid), {members: arrayUnion(m), memberIds: arrayUnion(me.uid)});
+    b.update(doc(db, 'open', gid), {n: increment(1)});
+    b.update(doc(db, 'users', me.uid), {groupId: gid});
+    await b.commit(); clearJoin(); return true;
+  } catch (err) { clearJoin(); say(err.message, 1); return false; }
+}
 
 // ---- instant group: join a group with space that shares a slot, or start one ----
 async function autoJoin(retry = 1) {
@@ -163,7 +191,7 @@ const msgHtml = (id, m) => {
   if (m.deleted === true) return `<div class="m ${mine ? 'me' : ''} del" data-id="${id}" data-uid="${esc(m.uid)}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}<span class="gone">🚫 This message was deleted</span><small>${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
   const q = m.replyTo ? `<div class="q" data-to="${esc(m.replyTo.mid)}"><b>${esc(m.replyTo.name)}</b><span>${esc(m.replyTo.text)}</span></div>` : '';
   const f = m.fwd ? '<div class="fwd"><i data-lucide="forward"></i>Forwarded</div>' : '';
-  return `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${id}" data-uid="${esc(m.uid)}" data-exp="${+m.exp || ''}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${stkHtml(m)}${pollHtml(id, m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${mentionHtml(link(m.text))}</p>` : ''}${lpHtml(m)}${rxHtml(id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
+  return `<div class="m ${mine ? 'me' : ''}${m.stk ? ' st' : ''}" data-id="${id}" data-uid="${esc(m.uid)}" data-exp="${+m.exp || ''}">${mine ? '' : `<b class="who" data-uid="${esc(m.uid)}">${esc(m.name)}</b>`}${f}${q}${stkHtml(m)}${pollHtml(id, m)}${picHtml(m)}${audHtml(m)}${docHtml(m)}${m.text ? `<p>${mentionHtml(rich(m.text))}</p>` : ''}${lpHtml(m)}${rxHtml(id, m)}<small>${m.exp ? '⏳ ' : ''}${m.edited === true ? 'edited · ' : ''}${d ? d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}</small></div>`;
 };
 function startReply(id) {
   const m = M[id]; if (!m) return;
@@ -229,6 +257,10 @@ async function showGroup() {
   $('gdesc').textContent = g.desc || 'No description yet.';
   $('descbtn').hidden = !(isAdmin || g.leaderUid === me.uid); $('desc').value = g.desc || '';
   $('icount').textContent = g.members.length + ' members';
+  const inv = location.origin + location.pathname + '?join=' + profile.groupId;
+  $('invlink').value = inv;
+  $('invwa').href = 'https://wa.me/?text=' + encodeURIComponent('Join our study group "' + g.name + '": ' + inv);
+  $('invcopy').onclick = async () => { try { await navigator.clipboard.writeText(inv); say('Invite link copied.'); } catch (e) { $('invlink').select(); say('Press and hold the link to copy it.'); } };
   // each member keeps their current number in groups/{gid}/people/{uid}, so numbers are always visible to the group
   const P = {};
   try {
@@ -239,10 +271,13 @@ async function showGroup() {
   $('imembers').innerHTML = g.members.map(m => {
     const ph = people[m.uid].phone, who = m.uid === me.uid;
     return `<div class="mem"><div class="av">${esc((m.name || '?').trim().charAt(0).toUpperCase())}</div>
-      <div class="grow"><b>${esc(m.name)}${who ? ' (you)' : ''}</b>${m.uid === g.leaderUid ? '<span class="tag">Leader</span>' : ''}<small>${ph ? esc(ph) : 'No number saved yet'}</small></div>
+      <div class="grow"><b>${esc(m.name)}${who ? ' (you)' : ''}</b>${m.uid === g.leaderUid ? '<span class="tag">Leader</span>' : ''}<small>${ph ? esc(ph) : 'No number saved yet'}</small>${who || m.uid.startsWith('imp_') ? '' : `<small class="ps" data-pu="${esc(m.uid)}" hidden></small>`}</div>
       ${!who && !m.uid.startsWith('imp_') ? `<button class="ic" data-dm="${esc(m.uid)}" aria-label="Private chat"><i data-lucide="message-square"></i></button>` : ''}
       ${ph && !who ? `<a class="ic" href="tel:${esc(ph)}" aria-label="Call"><i data-lucide="phone"></i></a><a class="ic" href="${waUrl(ph)}" target="_blank" rel="noopener" aria-label="WhatsApp"><i data-lucide="message-circle"></i></a>` : ''}</div>`;
   }).join('');
+  lookPresence(g.members.filter(m => m.uid !== me.uid && !m.uid.startsWith('imp_')).map(m => m.uid)).then(PR => {
+    document.querySelectorAll('#imembers [data-pu]').forEach(el => { const t = presenceText(PR[el.dataset.pu]); el.textContent = t; el.hidden = !t; });
+  });
   showMeeting({db, me, gid: profile.groupId, groupName: g.name, canEdit: isAdmin || g.leaderUid === me.uid, say, esc, name: profile.name});
   showGroupKit({db, me, gid: profile.groupId, members: g.members, canEdit: isAdmin || g.leaderUid === me.uid, say, esc, name: profile.name});
   lucide.createIcons();
@@ -432,3 +467,6 @@ $('exp').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/csv'})); a.download = 'groups.csv'; a.click();
 };
 lucide.createIcons();
+
+// ---- sections open and close when you tap their heading ----
+['#ginfo .pad', '#tab-admin', '#addadm'].forEach(q => accordion(document.querySelector(q)));

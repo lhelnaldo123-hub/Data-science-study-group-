@@ -17,4 +17,4 @@ export const MAX_SIZE = 10;
 export const GITHUB_REPO = "lhelnaldo123-hub/Data-science-study-group-";
 
 // Web address of your push sender (the free Cloudflare Worker). Leave empty until you have deployed it, for example "https://study-push.yourname.workers.dev"
-export const PUSH_URL = "";
+export const PUSH_URL = "https://study-group-push.lhelnaldo123.workers.dev";

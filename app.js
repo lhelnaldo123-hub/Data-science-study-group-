@@ -3,10 +3,11 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limitToLast, onSnapshot, arrayUnion, increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField, rich} from './chat.js';
+import {openDm, startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField, rich} from './chat.js';
 import {startPresence, stopPresence, presenceText, lookPresence} from './presence.js';
 import {accordion} from './accordion.js';
-import {notifyChat, describe, setSound, soundEnabled} from './notify.js';
+import {notifyChat, describe, setSound, soundEnabled, playSend, pushOut, setPushAuth} from './notify.js';
+import {startPush, stopPush} from './push.js';
 
 import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
@@ -71,7 +72,7 @@ $('signin').onclick = cred(signInWithEmailAndPassword);
 $('signup').onclick = cred(createUserWithEmailAndPassword);
 if (isNativeApp && $('google')) $('google').hidden = true;
 $('google').onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { say(e.code.replace('auth/', '').replace(/-/g, ' '), 1); } };
-$('out').onclick = () => signOut(auth);
+$('out').onclick = async () => { try { await stopPush(); } catch (e) {} signOut(auth); };
 if ($('sndon')) { $('sndon').checked = soundEnabled(); $('sndon').onchange = () => setSound($('sndon').checked); }
 
 // ---- theme (Settings): auto follows the phone, or force light/dark ----
@@ -101,6 +102,8 @@ onAuthStateChanged(auth, async u => {
     if (profile && pendingJoin()) { if (profile.groupId) clearJoin(); else if (profile.name && await joinInvite()) await loadProfile(); }
   } catch (e) { failed = e; console.error('load', e); }   // never leave a blank screen
   startPresence({db, me});
+  setPushAuth(() => auth.currentUser.getIdToken());
+  startPush({db, me, onOpen: d => { try { if (d.open === 'dm' && d.uid) { go('chats'); openDm(d.uid, {name: d.name || 'Chat', phone: ''}); } else if (d.open === 'group') go('group'); } catch (e) {} }});
   askNewPassword({db, auth, say}, profile);
   initList({db, me, say, esc, go, getProfile: () => profile});
   startAnnouncements({db, me, isAdmin, say, esc});
@@ -348,8 +351,9 @@ $('send').onsubmit = async e => {
   const t = $('text').value.trim(); if (!t) return;
   const data = {uid: me.uid, name: profile.name, text: t.slice(0, 1000), createdAt: serverTimestamp(), ...expField('group')};
   if (R) data.replyTo = R;
-  $('text').value = ''; stopReply();
-  try { await addDoc(collection(db, 'groups', profile.groupId, 'messages'), data); box.scrollTop = 1e9; }
+  const rid = R ? R.mid : '';
+  $('text').value = ''; stopReply(); playSend();
+  try { await addDoc(collection(db, 'groups', profile.groupId, 'messages'), data); box.scrollTop = 1e9; pushOut({k: 'msg', t: 'group', gid: profile.groupId, text: data.exp ? '⏳ Disappearing message' : t.slice(0, 100), reply: rid}); }
   catch (err) { say(err.message, 1); }
 };
 

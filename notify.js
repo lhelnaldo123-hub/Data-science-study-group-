@@ -37,10 +37,20 @@ export function playReceive(force) {
   tone(c, 659.25, t, 0.45, 0.10); tone(c, 987.77, t + 0.16, 0.6, 0.08);
 }
 
+// ---- push: after you send something, tell the push sender (a free Cloudflare Worker) so the other phones get an alert even when their app is closed ----
+import * as CFG from './firebase-config.js';
+let tokenGetter = null;
+export const setPushAuth = f => { tokenGetter = f; };
+export async function pushOut(p) {
+  const url = CFG.PUSH_URL; if (!url || !tokenGetter) return;
+  try { const t = await tokenGetter(); await fetch(url, {method: 'POST', headers: {'content-type': 'application/json', authorization: 'Bearer ' + t}, body: JSON.stringify(p), keepalive: true}); } catch (e) {}
+}
+
 const away = () => document.visibilityState !== 'visible' || !document.hasFocus();
 
 export async function notifyChat(title, body, tag) {
   if (!away()) { playReceive(); return; }
+  if (window.__sgPush) return;      // the phone's push alert is already showing this one
   body = String(body || '').slice(0, 140);
   try {
     const ln = LN();

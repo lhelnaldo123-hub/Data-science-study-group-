@@ -43,6 +43,7 @@ export async function createLogins(c) {
   const taken = new Set(users.filter(u => !u.imported && u.phone).map(u => key(u.phone)));
   const todo = users.filter(u => u.imported && !taken.has(key(u.phone)));
   let made = 0, failed = 0, stopped = false;
+  const bad = [];   // who failed and why, shown at the end
   for (const old of todo) {
     const k = key(old.phone), email = k + DOMAIN;
     say(`Creating logins ${made + failed + 1} of ${todo.length}...`);
@@ -68,10 +69,11 @@ export async function createLogins(c) {
       made++;
     } catch (e) {
       if (e.code === 'auth/too-many-requests') { stopped = true; break; }
-      console.error(old.name, e); failed++;
+      console.error(old.name, e); failed++; bad.push(`${old.name} (${old.phone || 'no number'}): ${e.code || e.message}`);
     } finally { await signOut(maker); }
   }
   say(stopped ? `Made ${made}. Firebase paused new accounts. Try again in an hour for the rest.` : `Made ${made} logins, ${failed} failed.`, failed > 0);
+  if (bad.length) { try { alert('These logins failed:\n\n' + bad.join('\n')); } catch (e) {} }
 }
 
 // ---- admin: list of first passwords, with a ready WhatsApp message ----

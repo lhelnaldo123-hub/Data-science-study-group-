@@ -36,6 +36,8 @@ jobs:
           if [ -z "$IDX" ]; then echo "index.html was not found in the zip"; exit 1; fi
           cp -a "$(dirname "$IDX")"/. _proj/
           if [ ! -d _proj/native ]; then echo "The 'native' folder is missing from the zip"; exit 1; fi
+          # push alerts: if google-services.json sits next to the zip in the repository, the app is built with it
+          if [ -f google-services.json ]; then cp google-services.json _proj/native/google-services.json; echo "google-services.json found: push alerts on"; else echo "no google-services.json: push alerts off"; fi
           ls _proj
       - uses: actions/upload-artifact@v4
         with:

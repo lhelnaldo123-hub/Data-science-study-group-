@@ -1,6 +1,6 @@
 // "Seen by" for the group chat, private chats, message selection (reply, copy, forward, delete), the person sheet, photos, voice notes and documents.
 import * as CFG from './firebase-config.js';
-import {notifyChat, playSend, playReceive} from './notify.js';
+import {notifyChat, playSend, playReceive, pushOut} from './notify.js';
 import {watchPresence, presenceText} from './presence.js';
 import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -270,11 +270,16 @@ async function putDm(uid, data) {
   playSend();
   b.set(doc(collection(db, 'dms', id, 'messages')), {uid: me.uid, createdAt: serverTimestamp(), ...ex, ...data});
   await b.commit();
+  if (uid !== me.uid) pushOut({k: 'msg', t: 'dm', to: uid, text: lt});
 }
+const snip = d => String(d.text || (d.stk ? '🙂 Sticker' : d.img ? '📷 Photo' : d.aud ? '🎤 Voice message' : d.doc ? '📄 ' + (d.dn || 'Document') : d.poll ? '📊 ' + (d.poll.q || 'Poll') : 'New message')).slice(0, 100);
 function putGroup(data) {
   playSend();
   const mine = members.find(m => m.uid === me.uid);
-  return addDoc(collection(db, 'groups', gid, 'messages'), {uid: me.uid, name: mine ? mine.name : 'Me', createdAt: serverTimestamp(), ...expField('group'), ...data});
+  const ex = expField('group');
+  const p = addDoc(collection(db, 'groups', gid, 'messages'), {uid: me.uid, name: mine ? mine.name : 'Me', createdAt: serverTimestamp(), ...ex, ...data});
+  p.then(() => pushOut({k: 'msg', t: 'group', gid, text: ex.exp ? '⏳ Disappearing message' : snip(data), reply: data.replyTo ? data.replyTo.mid : ''})).catch(() => {});
+  return p;
 }
 
 $('dmsend').onsubmit = async e => {
@@ -788,6 +793,7 @@ async function react(box, mid, e) {
   const mine = (rxCache[mid] || {})[me.uid];
   try {
     await updateDoc(doc(db, ...path(box), mid), {['rx.' + me.uid]: mine === e ? deleteField() : e});
+    if (mine !== e) pushOut(box.id === 'msgs' ? {k: 'rx', t: 'group', gid, mid, e} : {k: 'rx', t: 'dm', to: other, mid, e});
     if (box.id === 'dmmsgs' && other && mine !== e) {       // tell the other person (private chats only; groups are watched live)
       const m = dmData[mid] || {};
       if (m.uid && m.uid !== me.uid) await updateDoc(doc(db, 'dms', pid(other)), {ev: {by: me.uid, to: m.uid, e, t: String(m.text || '').slice(0, 40), at: serverTimestamp()}}).catch(() => {});

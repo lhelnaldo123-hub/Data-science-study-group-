@@ -1,6 +1,6 @@
 // "Seen by" for the group chat, private chats, message selection (reply, copy, forward, delete), the person sheet, photos, voice notes and documents.
 import * as CFG from './firebase-config.js';
-import {notifyChat} from './notify.js';
+import {notifyChat, playSend, playReceive} from './notify.js';
 import {watchPresence, presenceText} from './presence.js';
 import {doc, collection, setDoc, updateDoc, addDoc, deleteDoc, deleteField, writeBatch, serverTimestamp, query, where, orderBy, limitToLast, onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -17,6 +17,9 @@ let extra = {};                         // people outside my group (saved contac
 let onList = () => {};
 export const onChange = f => { onList = f; };
 export const setPeople = m => { extra = m || {}; };
+const okName = n => { n = String(n || '').trim(); return n && n.toLowerCase() !== 'someone' ? n : ''; };   // "Someone" is only a stand-in, never a real name
+const myName = () => okName(self.name) || okName((members.find(x => x.uid === me.uid) || {}).name) || okName(me && me.displayName) || okName(String((me && me.email) || '').split('@')[0]);
+export const nameFor = uid => okName((who(uid) || {}).name);
 const who = uid => {
   const m = members.find(x => x.uid === uid) || extra[uid], p = people[uid];
   return m && p && p.phone ? {...m, phone: p.phone} : m;
@@ -40,6 +43,7 @@ const swept = new Set();              // expired messages already deleted from t
 const ms = t => t ? t.toMillis() : 0;
 const pid = uid => [me.uid, uid].sort().join('_');
 const clock = t => t ? t.toDate().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : '';
+let dmEv = {};                        // time of the last reaction in each private chat
 let dmAt = null;                      // time of the last message in each private chat, so only new ones notify
 const watching = () => !document.hidden && !$('tab-group').hidden && $('ginfo').hidden && $('dm').hidden;
 const icons = () => { if (window.lucide) lucide.createIcons(); };
@@ -152,11 +156,24 @@ export function startChat(ctx) {
   subs.push(onSnapshot(query(collection(db, 'dms'), where('members', 'array-contains', me.uid)), s => {
     chats = Object.fromEntries(s.docs.map(d => [d.id, d.data({serverTimestamps: 'estimate'})]));
     const atOf = v => v && v.at && v.at.toMillis ? v.at.toMillis() : 0;
+    const evOf = v => v && v.ev && v.ev.at && v.ev.at.toMillis ? v.ev.at.toMillis() : 0;
     if (dmAt) s.docChanges().forEach(c => {          // a new private message from someone else: notify when you are not looking at that chat
       const d = chats[c.doc.id];
-      if (d && d.by && d.by !== me.uid && atOf(d) > (dmAt[c.doc.id] || 0) && !(other && c.doc.id === pid(other) && watching())) notifyChat((d.nm && d.nm[d.by]) || 'New message', d.lt || 'New message', 'dm-' + c.doc.id);
+      if (!d) return;
+      const nm = nameFor(d.by) || okName((d.nm || {})[d.by]) || 'New message';
+      if (d.by && d.by !== me.uid && atOf(d) > (dmAt[c.doc.id] || 0)) {
+        if (!(other && c.doc.id === pid(other) && watching())) notifyChat(nm, d.lt || 'New message', 'dm-' + c.doc.id);
+        else playReceive();
+      }
+      const ev = d.ev;    // somebody reacted to one of my messages
+      if (ev && ev.by && ev.by !== me.uid && ev.to === me.uid && ev.e && evOf(d) > (dmEv[c.doc.id] || 0)) {
+        const en = nameFor(ev.by) || okName((d.nm || {})[ev.by]) || 'Someone';
+        if (!(other && c.doc.id === pid(other) && watching())) notifyChat(en, 'Reacted ' + ev.e + ' to your message' + (ev.t ? ': ' + ev.t : ''), 'rx-' + c.doc.id);
+        else playReceive();
+      }
     });
     dmAt = Object.fromEntries(Object.entries(chats).map(([k, v]) => [k, atOf(v)]));
+    dmEv = Object.fromEntries(Object.entries(chats).map(([k, v]) => [k, evOf(v)]));
     paintDots(); paintDmSeen(); markDm(); paintTyping(); paintDmHead();
   }, e => say(e.message, 1)));
 }
@@ -249,11 +266,13 @@ function markDm() {
 async function putDm(uid, data) {
   const id = pid(uid), b = writeBatch(db);
   const ex = expField(uid), lt = ex.exp ? '⏳ Disappearing message' : String(data.text || (data.stk ? '🙂 Sticker' : data.img ? '📷 Photo' : data.aud ? '🎤 Voice message' : data.doc ? '📄 ' + data.dn : '')).slice(0, 80);
-  b.set(doc(db, 'dms', id), {members: id.split('_'), by: me.uid, at: serverTimestamp(), lt, nm: {[me.uid]: self.name || 'Someone'}, ph: {[me.uid]: self.phone || ''}}, {merge: true});
+  b.set(doc(db, 'dms', id), {members: id.split('_'), by: me.uid, at: serverTimestamp(), lt, nm: {[me.uid]: myName() || 'Someone'}, ph: {[me.uid]: self.phone || ''}}, {merge: true});
+  playSend();
   b.set(doc(collection(db, 'dms', id, 'messages')), {uid: me.uid, createdAt: serverTimestamp(), ...ex, ...data});
   await b.commit();
 }
 function putGroup(data) {
+  playSend();
   const mine = members.find(m => m.uid === me.uid);
   return addDoc(collection(db, 'groups', gid, 'messages'), {uid: me.uid, name: mine ? mine.name : 'Me', createdAt: serverTimestamp(), ...expField('group'), ...data});
 }
@@ -767,7 +786,13 @@ $('selreact').onclick = () => {
 };
 async function react(box, mid, e) {
   const mine = (rxCache[mid] || {})[me.uid];
-  try { await updateDoc(doc(db, ...path(box), mid), {['rx.' + me.uid]: mine === e ? deleteField() : e}); }
+  try {
+    await updateDoc(doc(db, ...path(box), mid), {['rx.' + me.uid]: mine === e ? deleteField() : e});
+    if (box.id === 'dmmsgs' && other && mine !== e) {       // tell the other person (private chats only; groups are watched live)
+      const m = dmData[mid] || {};
+      if (m.uid && m.uid !== me.uid) await updateDoc(doc(db, 'dms', pid(other)), {ev: {by: me.uid, to: m.uid, e, t: String(m.text || '').slice(0, 40), at: serverTimestamp()}}).catch(() => {});
+    }
+  }
   catch (err) { say(err.message, 1); }
 }
 $('rrow').onclick = e => {

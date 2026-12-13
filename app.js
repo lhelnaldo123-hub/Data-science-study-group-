@@ -6,7 +6,7 @@ import {getFirestore, initializeFirestore, persistentLocalCache, persistentMulti
 import {startChat, stopChat, groupMessages, markRead, paintDots, bumpUnread, picHtml, audHtml, docHtml, rxHtml, dayHtml, stkHtml, lpHtml, mentionHtml, pollHtml, expField, rich} from './chat.js';
 import {startPresence, stopPresence, presenceText, lookPresence} from './presence.js';
 import {accordion} from './accordion.js';
-import {notifyChat, describe} from './notify.js';
+import {notifyChat, describe, setSound, soundEnabled} from './notify.js';
 
 import {loginName, askNewPassword, createLogins, paintLogins} from './logins.js';
 
@@ -72,6 +72,7 @@ $('signup').onclick = cred(createUserWithEmailAndPassword);
 if (isNativeApp && $('google')) $('google').hidden = true;
 $('google').onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { say(e.code.replace('auth/', '').replace(/-/g, ' '), 1); } };
 $('out').onclick = () => signOut(auth);
+if ($('sndon')) { $('sndon').checked = soundEnabled(); $('sndon').onchange = () => setSound($('sndon').checked); }
 
 // ---- theme (Settings): auto follows the phone, or force light/dark ----
 const applyTheme = v => { if (v === 'light' || v === 'dark') document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; };
@@ -313,7 +314,21 @@ async function showGroup() {
   unsub = onSnapshot(query(collection(db, 'groups', profile.groupId, 'messages'), orderBy('createdAt'), limitToLast(100)), snap => {
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     const added = box.dataset.ready ? snap.docChanges().filter(c => c.type === 'added' && c.doc.data().uid !== me.uid).length : 0;
-    if (box.dataset.ready) snap.docChanges().forEach(c => { const m = c.doc.data(); if (c.type === 'added' && m.uid !== me.uid && m.deleted !== true) notifyChat(g.name || 'Group chat', (m.name || 'Someone') + ': ' + describe(m), 'group'); });
+    if (box.dataset.ready) snap.docChanges().forEach(c => {
+      const m = c.doc.data(), old = M[c.doc.id], gn = g.name || 'Group chat';
+      if (c.type === 'added' && m.uid !== me.uid && m.deleted !== true) {
+        const to = m.replyTo && M[m.replyTo.mid];     // somebody answered one of my messages
+        const nm = m.name || 'Someone';
+        notifyChat(gn, to && to.uid === me.uid ? '↩️ ' + nm + ' replied to you: ' + describe(m) : nm + ': ' + describe(m), 'group');
+      } else if (c.type === 'modified' && old && m.uid === me.uid && m.deleted !== true) {   // somebody reacted to my message
+        const before = old.rx || {}, now = m.rx || {};
+        Object.keys(now).forEach(u => {
+          if (u === me.uid || !now[u] || now[u] === before[u]) return;
+          const p = g.members.find(x => x.uid === u);
+          notifyChat(gn, ((p && p.name) || 'Someone') + ' reacted ' + now[u] + ' to your message' + (m.text ? ': ' + String(m.text).slice(0, 40) : ''), 'group-rx');
+        });
+      }
+    });
     snap.docs.forEach(d => M[d.id] = d.data({serverTimestamps: 'estimate'}));
     let prev = 0;
     box.innerHTML = snap.docs.map(d => { const t = M[d.id].createdAt ? M[d.id].createdAt.toMillis() : 0, h = dayHtml(prev, t) + msgHtml(d.id, M[d.id]); if (t) prev = t; return h; }).join('');
@@ -349,6 +364,14 @@ document.addEventListener('click', async e => {
       await updateDoc(doc(db, 'groups', b.dataset.save), {meetLink: v}); say('Link saved.');
       if (isAdmin) loadAdmin();
       showGroup();
+    } else if (b.dataset.setleader) {
+      const gid = b.dataset.setleader, g = Gs.find(x => x.id === gid), sel = b.closest('.row').querySelector('select'), uid = sel.value;
+      if (!g || !uid) return;
+      if (uid === g.leaderUid) return say('That person is already the leader.');
+      const nm = (g.members.find(m => m.uid === uid) || {}).name || 'this person';
+      if (!confirm('Make ' + nm + ' the leader of ' + g.name + '?')) return;
+      await updateDoc(doc(db, 'groups', gid), {leaderUid: uid}); say(nm + ' is now the leader of ' + g.name + '.');
+      loadAdmin(); if (profile && profile.groupId === gid) showGroup();
     } else if (b.dataset.rm) { await deleteDoc(doc(db, 'admins', b.dataset.rm)); loadAdmin(); }
   } catch (err) { say(err.message, 1); }
 });
@@ -365,7 +388,16 @@ async function loadAdmin() {
     const b = writeBatch(db); gs.slice(i, i + 400).forEach(g => b.set(doc(db, 'open', g.id), {slot: g.slot, n: g.memberIds.length})); await b.commit();
   }
   $('stats').textContent = `${us.length} signed up, ${us.filter(u => !u.groupId).length} waiting, ${gs.length} groups.`;
-  $('glist').innerHTML = gs.map(g => `<div class="card"><b>${esc(g.name)}</b><br>${esc(g.slot)}<details><summary>${g.members.length} people</summary>${g.members.map(m => esc(m.name) + ' ' + esc((U[m.uid] || {}).phone || '')).join('<br>')}</details>${linkBox(g.id, g.meetLink)}${adminEditHtml(g, esc)}</div>`).join('');
+  const phoneOf = m => (U[m.uid] || {}).phone || m.phone || '';
+  const contact = p => p ? `<a href="tel:${esc(p)}">${esc(p)}</a> · <a href="${waUrl(p)}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="hint">no number saved</span>';
+  $('glist').innerHTML = gs.map(g => {
+    const lead = g.members.find(m => m.uid === g.leaderUid);
+    return `<div class="card"><b>${esc(g.name)}</b> <small>${esc(g.slot)}</small>
+      <p style="margin:.4em 0"><b>Leader:</b> ${lead ? esc(lead.name) + '<br>' + contact(phoneOf(lead)) : '<span class="hint">not set</span>'}</p>
+      <details><summary>${g.members.length} people</summary>${g.members.map(m => `<div style="margin:.5em 0"><b>${esc(m.name)}</b>${m.uid === g.leaderUid ? ' <span class="tag">Leader</span>' : ''}<br>${contact(phoneOf(m))}</div>`).join('')}</details>
+      <div class="row"><select data-ldr="${esc(g.id)}" aria-label="New leader">${g.members.map(m => `<option value="${esc(m.uid)}"${m.uid === g.leaderUid ? ' selected' : ''}${m.uid.startsWith('imp_') ? ' disabled' : ''}>${esc(m.name)}${m.uid.startsWith('imp_') ? ' (no account yet)' : ''}</option>`).join('')}</select><button data-setleader="${esc(g.id)}">Change leader</button></div>
+      ${linkBox(g.id, g.meetLink)}${adminEditHtml(g, esc)}</div>`;
+  }).join('');
   wireAdminEdit({db, say, reload: loadAdmin});
   await paintLogins({db, esc});
   paintMoveTools({db, say, esc, U, Gs, MAX_SIZE, reload: loadAdmin});

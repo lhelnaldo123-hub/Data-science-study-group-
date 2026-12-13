@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "992699420480",
+    "project_id": "study-group-94c18",
+    "storage_bucket": "study-group-94c18.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:992699420480:android:f5d0541e614aafa4fcb4a5",
+        "android_client_info": {
+          "package_name": "com.studygroup.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "992699420480-na84noojbbbpsl2uoerp23a3gchb4s0l.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHK7HuLoE3kA-QEraU9hsvwKoqEQ9oIA0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "992699420480-na84noojbbbpsl2uoerp23a3gchb4s0l.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

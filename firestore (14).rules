@@ -1,0 +1,397 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- who is who ----------
+    function signedIn() { return request.auth != null; }
+    function isSuper() { return signedIn() && request.auth.token.email == 'aaronaddo846@gmail.com'; }
+    function isAdmin() {
+      return isSuper() || (signedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.token.email)));
+    }
+    function isMemberOf(gid) {
+      return signedIn() && request.auth.uid in
+        get(/databases/$(database)/documents/groups/$(gid)).data.memberIds;
+    }
+    function isLeaderOf(gid) {
+      return signedIn() &&
+        get(/databases/$(database)/documents/groups/$(gid)).data.leaderUid == request.auth.uid;
+    }
+    function canSee(gid) { return isAdmin() || isMemberOf(gid); }
+    function canManage(gid) { return isAdmin() || isLeaderOf(gid); }
+    // people the leader allowed to post quizzes and notices
+    function creatorOk(gid) {
+      return exists(/databases/$(database)/documents/groups/$(gid)/perm/creators)
+        && request.auth.uid in get(/databases/$(database)/documents/groups/$(gid)/perm/creators).data.uids;
+    }
+
+    // ---------- a chat message (group or private) ----------
+    function pollOk(p) {
+      return p is map && p.keys().hasOnly(['q','o','multi'])
+        && p.q is string && p.q.size() > 0 && p.q.size() <= 150
+        && p.o is list && p.o.size() >= 2 && p.o.size() <= 12
+        && p.multi is bool;
+    }
+    // needs text, a sticker, a poll, a photo, a voice note or a document. Small files are stored inside the message.
+    function textOrPhoto(d) {
+      return d.text is string && d.text.size() <= 1000
+        && (d.text.size() > 0 || ('img' in d) || ('aud' in d) || ('doc' in d) || ('stk' in d) || ('poll' in d))
+        && (!('img' in d) || (d.img is string && d.img.size() < 700000
+              && d.w is int && d.h is int && d.w > 0 && d.h > 0))
+        && (!('aud' in d) || (d.aud is string && d.aud.size() < 700000 && !('img' in d)
+              && d.dur is int && d.dur > 0 && d.dur <= 300))
+        && (!('dur' in d) || ('aud' in d))
+        && (!('doc' in d) || (d.doc is string && d.doc.size() < 700000 && !('img' in d) && !('aud' in d)
+              && d.dn is string && d.dn.size() > 0 && d.dn.size() <= 120 && d.ds is int && d.ds > 0))
+        && (!('dn' in d) || ('doc' in d)) && (!('ds' in d) || ('doc' in d))
+        && (!('stk' in d) || (d.stk is string && d.stk.size() > 0 && d.stk.size() <= 80 && !('img' in d) && !('aud' in d) && !('doc' in d)))
+        && (!('poll' in d) || pollOk(d.poll))
+        && (!('exp' in d) || d.exp is number)
+        && (!('fwd' in d) || d.fwd == true)
+        && (!('replyTo' in d) || (d.replyTo is map
+              && d.replyTo.keys().hasOnly(['mid','name','text'])
+              && d.replyTo.text.size() <= 200));
+    }
+
+    // Changes people may make to a message that already exists (same in group and private chats):
+    // edit your own text, delete your own for everyone, react with one emoji of your own, vote in a poll with your own vote.
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function msgEditOk() {
+      return resource.data.uid == request.auth.uid
+        && onlyChanges(['text','edited'])
+        && request.resource.data.edited == true
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000;
+    }
+    function msgGoneOk() {
+      return resource.data.uid == request.auth.uid
+        && request.resource.data.deleted == true
+        && request.resource.data.text == ''
+        && request.resource.data.keys().hasOnly(['uid','name','text','createdAt','deleted','exp','gid'])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+    function msgReactOk() {
+      return onlyChanges(['rx'])
+        && request.resource.data.get('rx', {}).diff(resource.data.get('rx', {})).affectedKeys().hasOnly([request.auth.uid])
+        && (!(request.auth.uid in request.resource.data.get('rx', {}))
+            || (request.resource.data.rx[request.auth.uid] is string
+                && request.resource.data.rx[request.auth.uid].size() <= 16));
+    }
+    function msgVoteOk() {
+      return ('poll' in resource.data)
+        && onlyChanges(['votes'])
+        && request.resource.data.get('votes', {}).diff(resource.data.get('votes', {})).affectedKeys().hasOnly([request.auth.uid])
+        && (!(request.auth.uid in request.resource.data.get('votes', {}))
+            || (request.resource.data.votes[request.auth.uid] is list
+                && request.resource.data.votes[request.auth.uid].size() <= 12));
+    }
+
+    // true when this write puts a user who had no group into group gid
+    function joining(gid) {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('groupId', null) == null
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.groupId == gid;
+    }
+
+    // ---------- admins ----------
+    match /admins/{email} {
+      allow read: if signedIn() && (isAdmin() || request.auth.token.email == email);
+      allow write: if isSuper();
+    }
+
+    // ---------- announcements to everyone (admins post, everyone reads) ----------
+    match /announcements/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['text','createdAt','by'])
+        && request.resource.data.text is string && request.resource.data.text.size() <= 500;
+      allow delete: if isAdmin();
+    }
+
+    // ---------- online / last seen ----------
+    // Look up one person at a time (get). Only you can write your own.
+    match /presence/{uid} {
+      allow get: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['at','on','hide']);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- people ----------
+    match /users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAdmin() || (signedIn() && request.auth.uid == uid && !('groupId' in request.resource.data));
+      allow delete: if isAdmin();
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name','phone','level','canLead','days','times','email','updatedAt','mustChange']))
+        // join a group once: you must be in that group after the same write
+        || (signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupId'])
+          && resource.data.get('groupId', null) == null
+          && request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.memberIds);
+    }
+    // Your saved contacts (private to you). Used by the Chats home screen.
+    match /users/{uid}/contacts/{cid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name','phone','createdAt','uid'])
+        && (!('uid' in request.resource.data) || request.resource.data.uid is string)
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string && request.resource.data.phone.size() > 0 && request.resource.data.phone.size() <= 25;
+    }
+    // Your phone's push address (private to you). The push sender reads these with its own key.
+    match /users/{uid}/push/{tid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['t','p','at'])
+        && request.resource.data.t is string && request.resource.data.t.size() < 400;
+    }
+    // Your starred messages (private to you).
+    match /users/{uid}/stars/{sid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['t','by','ch','kind','to','at','ca'])
+        && request.resource.data.t is string && request.resource.data.t.size() <= 200;
+    }
+    // Chats you archived (private to you).
+    match /users/{uid}/archive/{aid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['at']);
+    }
+    // Phone directory: lets a saved contact be matched to their account. Look up one number at a time (get), no listing.
+    // Only the owner can create, change or delete their own entry.
+    match /phones/{k} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid','name'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60;
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid','name'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+    // First passwords: admins only. A person's entry is removed when they change it.
+    match /logins/{num} {
+      allow read, write: if isAdmin();
+      allow delete: if signedIn() && request.auth.token.email == num + '@phone.studygroup.app';
+    }
+
+    // ---------- groups ----------
+    match /groups/{gid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid in resource.data.memberIds);
+      allow delete: if isAdmin();
+      allow create: if isAdmin() || (signedIn()
+        && request.resource.data.keys().hasOnly(['name','slot','members','memberIds','leaderUid','meetLink','createdAt'])
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.members.size() == 1
+        && request.resource.data.members[0].keys().hasOnly(['uid','name','phone'])
+        && request.resource.data.members[0].uid == request.auth.uid
+        && request.resource.data.leaderUid == request.auth.uid
+        && request.resource.data.meetLink == ''
+        && joining(gid));
+      allow update: if isAdmin()
+        // the leader can change the name, photo, description, meeting link and disappearing-messages time
+        || (signedIn() && request.auth.uid == resource.data.leaderUid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meetLink','name','icon','desc','disap'])
+          && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() <= 40))
+          && (!('desc' in request.resource.data) || (request.resource.data.desc is string && request.resource.data.desc.size() <= 500))
+          && (!('icon' in request.resource.data) || (request.resource.data.icon is string && request.resource.data.icon.size() < 400000))
+          && (!('disap' in request.resource.data) || request.resource.data.disap is number))
+        // add only yourself, keeping everyone else, up to 10 people (MAX_SIZE)
+        || (signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members','memberIds'])
+          && !(request.auth.uid in resource.data.memberIds)
+          && request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid])
+          && request.resource.data.members.size() == resource.data.members.size() + 1
+          && request.resource.data.members.hasAll(resource.data.members)
+          && request.resource.data.members[request.resource.data.members.size() - 1].keys().hasOnly(['uid','name','phone'])
+          && request.resource.data.members[request.resource.data.members.size() - 1].uid == request.auth.uid
+          && request.resource.data.memberIds.size() <= 10
+          && joining(gid));
+
+      // Seen-by: your own last-read time
+      match /reads/{uid} {
+        allow read: if canSee(gid);
+        allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(gid)
+          && request.resource.data.keys().hasOnly(['at']);
+      }
+
+      // "typing..." marker: your own only
+      match /typing/{uid} {
+        allow read: if canSee(gid);
+        allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(gid)
+          && request.resource.data.keys().hasOnly(['at']);
+      }
+
+      // Pinned messages: doc id = the message id. Any member can pin or unpin.
+      match /pins/{mid} {
+        allow read: if canSee(gid);
+        allow create: if isMemberOf(gid)
+          && request.resource.data.keys().hasOnly(['mid','name','text','by','at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.text is string && request.resource.data.text.size() <= 120;
+        allow delete: if isAdmin() || isMemberOf(gid);
+      }
+
+      // Chat messages
+      match /messages/{mid} {
+        allow read: if canSee(gid);
+        allow create: if isMemberOf(gid) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid','name','text','createdAt','replyTo','fwd','img','w','h','aud','dur','doc','dn','ds','stk','poll','exp'])
+          && request.resource.data.keys().hasAll(['uid','name','text','createdAt'])
+          && textOrPhoto(request.resource.data);
+        allow update: if isMemberOf(gid) && (msgEditOk() || msgGoneOk() || msgReactOk() || msgVoteOk());
+        // delete your own (also used when a disappearing message expires); admins can delete any
+        allow delete: if isAdmin() || (isMemberOf(gid) && resource.data.uid == request.auth.uid);
+      }
+
+      // Statuses (24 hours): the group sees them, you post and delete your own
+      match /status/{sid} {
+        allow read: if canSee(gid);
+        allow create: if isMemberOf(gid) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid','name','text','bg','createdAt','exp','img','w','h'])
+          && request.resource.data.keys().hasAll(['uid','text','createdAt','exp'])
+          && request.resource.data.text is string && request.resource.data.text.size() <= 300
+          && (!('img' in request.resource.data) || (request.resource.data.img is string && request.resource.data.img.size() < 700000));
+        allow delete: if isAdmin() || (isMemberOf(gid) && resource.data.uid == request.auth.uid);
+      }
+
+      // Group members list with phone numbers (used for calls and WhatsApp links): you write your own
+      match /people/{uid} {
+        allow read: if canSee(gid);
+        allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(gid)
+          && request.resource.data.keys().hasOnly(['name','phone']);
+        allow delete: if canManage(gid);
+      }
+
+      // Next meeting and who is coming
+      match /meet/{mid} {
+        allow read: if canSee(gid);
+        allow create, update: if canManage(gid)
+          && request.resource.data.keys().hasOnly(['at','note','by']);
+        allow delete: if canManage(gid);
+      }
+      match /rsvp/{uid} {
+        allow read: if canSee(gid);
+        allow create, update: if signedIn() && request.auth.uid == uid && isMemberOf(gid)
+          && request.resource.data.keys().hasOnly(['going','for','name','at']);
+        allow delete: if signedIn() && request.auth.uid == uid || canManage(gid);
+      }
+      // Attendance taken by the leader (doc id = meeting time + "_" + member id)
+      match /att/{aid} {
+        allow read: if canSee(gid);
+        allow create, update: if canManage(gid)
+          && request.resource.data.keys().hasOnly(['uid','name','at']);
+        allow delete: if canManage(gid);
+      }
+
+      // Weekly timetable and topics (leader / admin write, members read)
+      match /plan/{pid} {
+        allow read: if canSee(gid);
+        allow create: if canManage(gid)
+          && request.resource.data.keys().hasOnly(['day','time','topic','by']);
+        allow delete: if canManage(gid);
+      }
+      match /topics/{tid} {
+        allow read: if canSee(gid);
+        allow create: if canManage(gid)
+          && request.resource.data.keys().hasOnly(['title','done','doneAt','at','by']);
+        allow update: if canManage(gid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done','doneAt']);
+        allow delete: if canManage(gid);
+      }
+
+      // Quick quiz questions; each member answers once
+      match /quizzes/{qid} {
+        allow read: if canSee(gid);
+        allow create: if canManage(gid)
+          && request.resource.data.keys().hasOnly(['q','opts','correct','at','by']);
+        allow delete: if canManage(gid);
+
+        match /answers/{uid} {
+          allow read: if canSee(gid);
+          allow create: if signedIn() && request.auth.uid == uid && isMemberOf(gid)
+            && request.resource.data.keys().hasOnly(['pick','name','at']);
+          allow delete: if canManage(gid);
+        }
+      }
+
+      // Shared notes and links: any member posts, you delete your own, the leader deletes any
+      match /notes/{nid} {
+        allow read: if canSee(gid);
+        allow create: if isMemberOf(gid) && request.resource.data.by == request.auth.uid
+          && request.resource.data.keys().hasOnly(['kind','title','text','by','name','createdAt'])
+          && request.resource.data.text is string && request.resource.data.text.size() <= 1000;
+        allow delete: if canManage(gid) || (isMemberOf(gid) && resource.data.by == request.auth.uid);
+      }
+
+      // Board: quizzes and notices posted by the leader or by people the leader allowed
+      match /board/{bid} {
+        allow read: if canSee(gid);
+        allow create: if (canManage(gid) || (isMemberOf(gid) && creatorOk(gid)))
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.kind in ['quiz','notice']
+          && request.resource.data.keys().hasOnly(['kind','title','qs','body','by','name','at']);
+        allow delete: if canManage(gid) || (isMemberOf(gid) && resource.data.by == request.auth.uid);
+
+        match /results/{uid} {
+          allow read: if canSee(gid);
+          allow create: if signedIn() && request.auth.uid == uid && isMemberOf(gid)
+            && request.resource.data.keys().hasOnly(['score','total','picks','name','at']);
+          allow delete: if canManage(gid);
+        }
+      }
+      // who may create quizzes and notices
+      match /perm/{pid} {
+        allow read: if canSee(gid);
+        allow create, update: if canManage(gid)
+          && request.resource.data.keys().hasOnly(['uids']);
+      }
+    }
+
+    // Slot and size of each group (no personal data), used for instant joining.
+    match /open/{gid} {
+      function group() { return getAfter(/databases/$(database)/documents/groups/$(gid)).data; }
+      allow read: if signedIn();
+      allow write: if isAdmin();
+      allow create: if signedIn() && request.auth.uid in group().memberIds
+        && request.resource.data.keys().hasOnly(['slot','n'])
+        && request.resource.data.slot == group().slot && request.resource.data.n == 1
+        && group().memberIds.size() == 1;
+      allow update: if signedIn() && request.auth.uid in group().memberIds
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
+        && request.resource.data.n == group().memberIds.size();
+    }
+
+    // ---------- private chats ----------
+    // Only the two people can read them (not even admins in the app). Anyone you save as a contact can be messaged, in your group or not.
+    // The chat document also holds seen time, typing and the disappearing-messages time.
+    match /dms/{pid} {
+      function inPair() { return signedIn() && request.auth.uid in pid.split('_'); }
+      allow read: if (resource == null && inPair())
+        || (signedIn() && resource != null && request.auth.uid in resource.data.members);
+      allow create, update: if inPair()
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members.hasAll(pid.split('_'))
+        && (!('lt' in request.resource.data) || (request.resource.data.lt is string && request.resource.data.lt.size() <= 80))
+        && (!('disap' in request.resource.data) || request.resource.data.disap is number);
+
+      match /messages/{mid} {
+        allow read: if inPair();
+        allow create: if inPair()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid','gid','text','createdAt','replyTo','fwd','img','w','h','aud','dur','doc','dn','ds','stk','exp'])
+          && request.resource.data.keys().hasAll(['uid','createdAt','text'])
+          && textOrPhoto(request.resource.data);
+        allow update: if inPair() && (msgEditOk() || msgGoneOk() || msgReactOk());
+        // you can delete your own private messages (also used when a disappearing message expires)
+        allow delete: if inPair() && resource.data.uid == request.auth.uid;
+      }
+    }
+  }
+}

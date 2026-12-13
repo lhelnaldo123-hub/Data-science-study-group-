@@ -14,10 +14,33 @@ export async function askNotify() {
   } catch (e) {}
 }
 
+// ---- soft sounds (made in the browser, no files needed): a gentle pop when you send, a calm two-note chime when you receive ----
+let AC = null, soundOn = true, lastRx = 0;
+try { soundOn = localStorage.getItem('sg-sound') !== '0'; } catch (e) {}
+export const soundEnabled = () => soundOn;
+export function setSound(v) { soundOn = !!v; try { localStorage.setItem('sg-sound', v ? '1' : '0'); } catch (e) {} if (v) playReceive(true); }
+const audio = () => { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; } catch (e) { return null; } };
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, audio, {once: true, passive: true}));   // browsers only allow sound after a first tap
+function tone(c, f, t, len, vol) {
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = 'sine'; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + len + 0.05);
+}
+export function playSend() {
+  if (!soundOn) return; const c = audio(); if (!c) return; const t = c.currentTime;
+  tone(c, 523.25, t, 0.16, 0.10); tone(c, 783.99, t + 0.07, 0.22, 0.09);
+}
+export function playReceive(force) {
+  if (!soundOn && !force) return; const now = Date.now(); if (now - lastRx < 700) return; lastRx = now;
+  const c = audio(); if (!c) return; const t = c.currentTime;
+  tone(c, 659.25, t, 0.45, 0.10); tone(c, 987.77, t + 0.16, 0.6, 0.08);
+}
+
 const away = () => document.visibilityState !== 'visible' || !document.hasFocus();
 
 export async function notifyChat(title, body, tag) {
-  if (!away()) return;
+  if (!away()) { playReceive(); return; }
   body = String(body || '').slice(0, 140);
   try {
     const ln = LN();

@@ -15,3 +15,6 @@ export const MAX_SIZE = 10;
 
 // Your GitHub repository (name/repo) that holds the built apps on its Releases page. Example: "aaronaddo/study-group". Leave as is until you know it.
 export const GITHUB_REPO = "lhelnaldo123-hub/Data-science-study-group-";
+
+// Web address of your push sender (the free Cloudflare Worker). Leave empty until you have deployed it, for example "https://study-push.yourname.workers.dev"
+export const PUSH_URL = "";
